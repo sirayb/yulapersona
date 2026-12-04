@@ -1,25 +1,58 @@
-# Varsayılan: her şeyi yok say, yalnızca izin verilenleri takip et
-/*
-!/.gitignore
-!/AGENTS.md
-!/yazilim/
-!/LICENSE
-!/LICENSES/
-!/NOTICE.md
+# Repo kendi klasöründe; tez belgeleri üst klasörde durur ve repoya girmez.
+# Yine de yanlışlıkla buraya konan belge/arşiv/transkript dosyaları da yok sayılır.
 
-# yazilim içinde
-yazilim/.venv/
-yazilim/tests/data/*.bsp
-yazilim/veri/
+# Araç ayarları ve yerel dosyalar
+.claude/
+CLAUDE.local.md
+*.local.json
+.vscode/
+.idea/
+
+# Python
+.venv/
+venv/
 __pycache__/
 *.pyc
 .pytest_cache/
 *.egg-info/
+build/
+dist/
+*.whl
+.coverage
+htmlcov/
+*.log
+
+# Veri, ölçer defteri, efemeris dosyaları
+yazilim/veri/
+*.bsp
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+*.se1
+
+# Gizli bilgi
 .env
 .env.*
 *.key
 *.pem
-*.sqlite
-*.db
-yazilim/**/*.pdf
-*.se1
+*.p12
+*.pfx
+credentials.json
+secrets.*
+
+# Belgeler, arşivler, transkriptler (tez materyali repoya girmez)
+*.pdf
+*.doc
+*.docx
+*.rar
+*.zip
+*.7z
+# Claude Code transkriptleri; paylaşılacak deney logu için ileride ayrı istisna (!) eklenir
+*.jsonl
+~$*
+
+# İşletim sistemi
+Thumbs.db
+desktop.ini
+.DS_Store

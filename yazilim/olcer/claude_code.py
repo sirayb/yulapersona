@@ -31,23 +31,50 @@ AMAC = "gelistirme_claude_code"
 PROJE_KOKU = Path(__file__).resolve().parents[2]
 
 
-def claude_code_klasoru(proje_koku: Path = PROJE_KOKU) -> Path:
-    """Claude Code'un bu proje için transkript klasörü.
+def _klasor_adi(yol: Path) -> Path:
+    """Claude Code klasör adını proje yolundan türetir: sürücü harfi küçük, harf/rakam dışındaki
+    her karakter '-' olur (ör. ``C:\\Users\\ad\\proje`` -> ``c--Users-ad-proje``)."""
+    s = str(yol.resolve())
+    if len(s) > 1 and s[1] == ":":
+        s = s[0].lower() + s[1:]
+    return Path.home() / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", s)
 
-    Claude Code klasör adını proje yolundan türetir: sürücü harfi küçük, harf/rakam dışındaki
-    her karakter '-' olur (ör. ``C:\\Users\\ad\\proje`` -> ``c--Users-ad-proje``).
-    ``OLCER_CC_KOK`` ortam değişkeni verilirse o kullanılır.
+
+def _ust_klasor_bu_proje_mi(proje_koku: Path) -> bool:
+    """Üst klasör yalnızca bu repoya yönlendiren bir AGENTS.md taşıyorsa projeye sayılır.
+
+    Böylece repo başka bir yere (ör. ev dizinine) klonlandığında üst klasörde açılmış başka
+    projelerin oturumları karışmaz.
+    """
+    yonlendirme = proje_koku.parent / "AGENTS.md"
+    try:
+        metin = yonlendirme.read_text(encoding="utf-8")
+    except OSError:
+        return False
+    return f"{proje_koku.name}/AGENTS.md" in metin
+
+
+def claude_code_klasorleri(proje_koku: Path | None = None) -> list[Path]:
+    """Bu projeye ait, var olan Claude Code transkript klasörleri.
+
+    Oturum repo kökünde ya da repoyu içeren tez klasöründe (üst klasör) başlatılmış olabilir.
+    Üst klasör yalnızca ``_ust_klasor_bu_proje_mi`` doğruysa taranır. ``OLCER_CC_KOK``
+    verilirse yalnızca o kullanılır.
     """
     ortam = os.environ.get("OLCER_CC_KOK")
     if ortam:
-        return Path(ortam)
-    yol = str(proje_koku.resolve())
-    if len(yol) > 1 and yol[1] == ":":
-        yol = yol[0].lower() + yol[1:]
-    return Path.home() / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", yol)
+        return [Path(ortam)]
+    proje_koku = proje_koku or PROJE_KOKU
+    adaylar = [_klasor_adi(proje_koku)]
+    if _ust_klasor_bu_proje_mi(proje_koku):
+        adaylar.append(_klasor_adi(proje_koku.parent))
+    return [k for k in dict.fromkeys(adaylar) if k.exists()]
 
 
-VARSAYILAN_KOK = claude_code_klasoru()
+def claude_code_klasoru(proje_koku: Path | None = None) -> Path:
+    """Tek klasör gereken yerler için: var olan ilk aday; yoksa repo kökünün klasör adı."""
+    var = claude_code_klasorleri(proje_koku)
+    return var[0] if var else _klasor_adi(proje_koku or PROJE_KOKU)
 
 
 @dataclass
@@ -66,12 +93,14 @@ def _anahtar(kayit: dict, mesaj: dict) -> str | None:
 
 
 def ice_aktar(kok: Path | str | None = None, db: Path | str | None = None) -> IceAktarmaSonucu:
-    kok = Path(kok) if kok else VARSAYILAN_KOK
+    """``kok`` verilmezse ``claude_code_klasorleri()`` döndürdüğü tüm klasörler taranır."""
+    koklar = [Path(kok)] if kok else claude_code_klasorleri()
     sonuc = IceAktarmaSonucu()
     gorulen: set[str] = set()
     con = baglan(db)
     try:
-        for dosya in sorted(kok.rglob("*.jsonl")):
+        dosyalar = [(k, d) for k in koklar for d in sorted(k.rglob("*.jsonl"))]
+        for tarama_koku, dosya in dosyalar:
             sonuc.dosya += 1
             with open(dosya, encoding="utf-8") as f:
                 for satir in f:
@@ -98,7 +127,7 @@ def ice_aktar(kok: Path | str | None = None, db: Path | str | None = None) -> Ic
                         "oturum": kayit.get("sessionId"),
                         "ajan": kayit.get("agentId"),
                         "request_id": kayit.get("requestId"),
-                        "dosya": str(dosya.relative_to(kok)),
+                        "dosya": str(dosya.relative_to(tarama_koku)),
                         "api_esdegeri": True,
                     }
                     cw = int(u.get("cache_creation_input_tokens") or 0)

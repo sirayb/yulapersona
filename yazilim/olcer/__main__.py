@@ -25,7 +25,8 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--model")
 
     i = alt.add_parser("ice-aktar-claude-code", help="Claude Code transkriptlerini içe aktar")
-    i.add_argument("--kok", help="transkript klasörü (varsayılan proje klasörü)")
+    i.add_argument("--kok", help="transkript klasörü (varsayılan: repo ve yönlendirmeli üst klasör için var olan "
+                                  "Claude Code klasörleri; OLCER_CC_KOK ile tek klasör)")
 
     t = alt.add_parser("tahmin", help="tur sayısı ve token profilinden maliyet tahmini")
     t.add_argument("--tur", type=int, required=True)

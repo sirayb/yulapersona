@@ -230,3 +230,35 @@ def test_sonlu_olmayan_kur_reddedilir(monkeypatch, deger):
         ayarlari_yukle()
     with pytest.raises(ValueError):
         kur_getir(elle=float(deger))
+
+
+def test_claude_code_klasorleri_repo_ve_ust_klasor(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from olcer import claude_code
+
+    monkeypatch.delenv("OLCER_CC_KOK", raising=False)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    repo = tmp_path / "tez" / "repo"
+    repo.mkdir(parents=True)
+    assert claude_code.claude_code_klasorleri(repo) == []
+
+    ust = claude_code._klasor_adi(repo.parent)
+    ic = claude_code._klasor_adi(repo)
+    for k, mid in ((ust, "m-ust"), (ic, "m-ic")):
+        k.mkdir(parents=True)
+        satir = {"type": "assistant", "message": {"id": mid, "model": "claude-opus-5-5",
+                 "usage": {"input_tokens": 1, "output_tokens": 2}}}
+        (k / "s.jsonl").write_text(json.dumps(satir) + "\n", encoding="utf-8")
+    # Üst klasörde yönlendirme dosyası yoksa yalnız repo klasörü (başka projeler karışmasın)
+    assert claude_code.claude_code_klasorleri(repo) == [ic]
+    (repo.parent / "AGENTS.md").write_text("Kurallar: repo/AGENTS.md", encoding="utf-8")
+    assert claude_code.claude_code_klasorleri(repo) == [ic, ust]
+    assert claude_code.claude_code_klasoru(repo) == ic
+
+    monkeypatch.setattr(claude_code, "PROJE_KOKU", repo)
+    sonuc = ice_aktar(db=tmp_path / "o.sqlite")
+    assert (sonuc.dosya, sonuc.yeni) == (2, 2)
+
+    monkeypatch.setenv("OLCER_CC_KOK", str(ust))
+    assert claude_code.claude_code_klasorleri(repo) == [ust]

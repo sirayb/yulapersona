@@ -119,6 +119,10 @@ kaydet_ollama(ollama_yaniti, "diyalog", karakter_id="k1")  # prompt_eval_count, 
 .venv\Scripts\python -m olcer tahmin --tur 12800 --girdi 2000 --cikti 300 --model claude-haiku-5-5
 ```
 
+`ice-aktar-claude-code` varsayılan olarak repo kökü için Claude Code transkript klasörünü tarar;
+üst klasörde bu repoya yönlendiren bir `AGENTS.md` varsa (tez klasörü düzeni) üst klasörün
+transkriptleri de taranır. `OLCER_CC_KOK` ortam değişkeni ya da `--kok` ile tek klasör verilebilir.
+
 Rapor en üstte Claude Code kullanımını model bazında (Sonnet/Opus/Fable her zaman, ana oturum + alt
 ajan) token türü başına USD ile verir. `gelistirme_claude_code` satırları Claude aboneliği kapsamındadır; raporda **API eşdeğeri** olarak ayrı
 gösterilir ve "gerçek harcama" bütçesine katılmaz. Bu tutar fatura değil, aynı token'ların API fiyatıyla

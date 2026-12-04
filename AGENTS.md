@@ -8,11 +8,11 @@ RTEÜ Bilgisayar Mühendisliği bitirme tezi YYI-1046 (Şiray Sanem Bozdoğan, D
 Konu: doğum verisinden kodla hesaplanan sembolik şemadan (doğum haritası) bir kez üretilen **sabit karakter kartı** + önceden hesaplanabilen **günlük durum** (gökyüzü takvimi) ile küçük yerel modelde konuşan LLM karakterleri.
 Astrolojinin doğruluğu iddia edilmez; yalnızca yapılandırılmış bir kişilik dili ve zamanlama kaynağı olarak kullanılır.
 
-Ayrıntı: `teamse yüklenenler/YYI-1046_O4_AraRapor.pdf` (Bölüm 3: mimari, Tablo 3.1 katmanlar, Tablo 3.3 ölçümler).
+Ayrıntı: `../teamse yüklenenler/YYI-1046_O4_AraRapor.pdf` (tez klasöründe, repoya girmez) (Bölüm 3: mimari, Tablo 3.1 katmanlar, Tablo 3.3 ölçümler).
 
 ## Kod
 
-- Kod `yazilim/` altında. Sanal ortam: `yazilim/.venv` (Python 3.14).
+- Repo kökü `tezschoolar/yulapersona/` (yalnız kod ve lisanslar; tez belgeleri üst klasörde). Kod `yazilim/` altında. Sanal ortam: `yazilim/.venv` (Python 3.14).
 - Yığın: Python, pyswisseph (Swiss Ephemeris), Pydantic, FastAPI, SQLite, pytest.
 - Testler: `yazilim/.venv/Scripts/python -m pytest yazilim/tests`
 - Tanımlayıcılar İngilizce, açıklamalar ve kullanıcıya dönük metin Türkçe olabilir.
