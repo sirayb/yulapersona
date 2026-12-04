@@ -54,6 +54,7 @@ def anthropic_kullanim(yanit: Any) -> dict:
         "cache_read_tokens": int(_al(usage, "cache_read_input_tokens") or 0),
         "cache_write_tokens": int(_al(usage, "cache_creation_input_tokens") or 0),
         "cache_write_1h_tokens": cache_1h(usage),
+        "web_arama": int(_al(_al(usage, "server_tool_use"), "web_search_requests") or 0),
         "sure_ms": None,
     }
 
@@ -132,33 +133,47 @@ def olc(
     o = Olcum(saglayici, amac, model, deney_id, karakter_id)
     t0 = time.perf_counter()
     hata: str | None = None
+    ayrisma_hatasi: Exception | None = None
+    cagridan_hata = False
     try:
         yield o
     except BaseException as e:
+        cagridan_hata = True
         hata = f"{type(e).__name__}: {e}"
         raise
     finally:
         duvar_ms = (time.perf_counter() - t0) * 1000
         if o._yanit is not None and hata is None:
-            k = _AYRISTIRICI[saglayici](o._yanit)
-            if k["sure_ms"] is None:
-                k["sure_ms"] = duvar_ms
-            if model and k["model"] == "bilinmiyor":
-                k["model"] = model
+            try:
+                k = _AYRISTIRICI[saglayici](o._yanit)
+                if k["sure_ms"] is None:
+                    k["sure_ms"] = duvar_ms
+                if model and k["model"] == "bilinmiyor":
+                    k["model"] = model
+            except Exception as e:
+                ayrisma_hatasi = e
+                hata = f"{type(e).__name__}: {e}"
+                k = {"model": model or "bilinmiyor", "sure_ms": duvar_ms}
         else:
             k = {"model": model or "bilinmiyor", "sure_ms": duvar_ms}
             if hata is None:
                 hata = "yanıt bildirilmedi (o.yanit çağrılmadı)"
-        kaydet(
-            saglayici=saglayici,
-            amac=amac,
-            deney_id=deney_id,
-            karakter_id=karakter_id,
-            basari=hata is None,
-            hata=hata,
-            db=db,
-            **k,
-        )
+        try:
+            kaydet(
+                saglayici=saglayici,
+                amac=amac,
+                deney_id=deney_id,
+                karakter_id=karakter_id,
+                basari=hata is None,
+                hata=hata,
+                db=db,
+                **k,
+            )
+        except Exception:
+            if not cagridan_hata and ayrisma_hatasi is None:
+                raise
+        if ayrisma_hatasi is not None:
+            raise ayrisma_hatasi
 
 
 def ollama_uret(

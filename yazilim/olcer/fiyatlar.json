@@ -1,6 +1,12 @@
 {
   "birim": "USD / 1M token",
   "aciklama": "Modelde açık değer varsa o kullanılır; cache_read null ise cache_read_carpan x input, cache_write_5m/1h null ise ilgili çarpan x input (fiyat kademesinin input'u). Model tabloda yoksa ve token kullanılmışsa maliyet 'eksik' işaretlenir; uydurma çarpan uygulanmaz.",
+  "web_arama": {
+    "usd": 0.01,
+    "birim": "USD / arama",
+    "kaynak": "Anthropic resmi API fiyatlandırması: 10 USD / 1.000 arama, başarısız arama faturalanmaz (https://platform.claude.com/docs/en/about-claude/pricing#specific-tool-pricing; Tester 2026-12-04 doğruladı)",
+    "tarih": "2026-12-04"
+  },
   "cache_carpanlari": {
     "cache_read_carpan": 0.1,
     "cache_write_5m_carpan": 1.25,

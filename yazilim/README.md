@@ -60,7 +60,8 @@ Diğer seçenekler: `--yer`, `--fold 0|1`, `--transit-saat`, `--transit-tz`.
   belirlenir (gezegen enlemi dikkate alınmaz).
 - **Açılar:** 0/60/90/120/180. Natal orblar `aspects.NATAL_ORBS` (kavuşum/karşıt 8, üçgen/kare 7,
   altmışlık 5). Transit→natal `transit.TRANSIT_ORBS` (2°) ve Ay için `TRANSIT_MOON_ORBS` (6°).
-  Yaklaşan/ayrılan, anlık hızlarla 0.01 gün ileri bakarak tahmin edilir; transit→natal'de natal sabittir.
+  Yaklaşan/ayrılan, açı mesafesinin anlık hızlardan analitik türeviyle belirlenir; sapma
+  `EXACT_ORB` (0.01°) altındaysa veya göreli hız sıfırsa `exact` denir. Transit→natal'de natal sabittir.
   True Node da açı hesabına dahildir.
 
 ## Hassasiyet (Moshier) — ölçülen
@@ -94,12 +95,14 @@ Fiyatların kaynağı claude-api skill'inin 2026-11-03 tarihli model tablosudur;
 sayfasıyla ayrıca doğrulanmamıştır (`olcer/fiyatlar.json` içindeki `kaynak` alanı). Önbellek okuma
 için kaynaktaki açık değerler kullanılır (Opus 5.5 0.20, Sonnet 5.5 0.10, Fable 5.2 0.20 $/1M);
 Haiku 5.5 için açık değer olmadığından `0.1 x input` (= 0.01) varsayılmıştır. Önbellek yazma:
-5 dk için `1.25 x input`, 1 sa için `2 x input`. Web arama ücreti (arama başına 0.01 $) henüz
-sayılmaz. TL tutarları rapor günündeki TCMB kuruyla hesaplanır.
+5 dk için `1.25 x input`, 1 sa için `2 x input`. Web arama: arama başına 0.01 $ (resmi fiyat sayfası,
+10 $ / 1.000 arama); sayı `usage.server_tool_use.web_search_requests` alanından okunur, alan yoksa 0
+sayılır ve defterde `web_arama` sütununda tutulur. TL tutarları rapor günündeki TCMB kuruyla hesaplanır.
 
 Kur: TCMB `today.xml` USD ForexSelling, günde bir istek (SQLite `kur` tablosunda önbellek); ağ hatasında
-son bilinen kur tarihiyle kullanılır. `olcer/ayarlar.json` içindeki `USD_TRY` yalnızca elle geçersiz
-kılmadır (`null` = TCMB). Aylık tavan da oradadır.
+son bilinen kur tarihiyle kullanılır. Elle geçersiz kılma önceliği: `OLCER_USD_TRY` ortam değişkeni,
+sonra `yazilim/veri/ayarlar_yerel.json` (git'e girmez; `kur X` komutu buraya yazar), sonra geriye uyum
+için `olcer/ayarlar.json` içindeki `USD_TRY` (`null` = TCMB). Aylık tavan `olcer/ayarlar.json`'dadır.
 
 ```python
 from olcer import olc, kaydet_ollama, kaydet_anthropic, ollama_uret

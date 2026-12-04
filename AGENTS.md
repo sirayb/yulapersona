@@ -27,17 +27,17 @@ Ayrıntı: `teamse yüklenenler/YYI-1046_O4_AraRapor.pdf` (Bölüm 3: mimari, Ta
 | Baş geliştirici | Claude Opus 5.5 (alt ajan; Fable 5.2 istendi ama bu hesapta çağrılar Opus 5.5'e gidiyor, ölçer kayıtlarıyla doğrulandı) | Kodlama görevleri |
 | **Tester (zorunlu)** | Claude Sonnet 5.5 (alt ajan) | Test yazar ve çalıştırır; hesapları bağımsız kaynakla karşılaştırır |
 | **Kontrolcü (zorunlu)** | Claude Opus 5.5 (ayrı alt ajan) | Kod incelemesi; ara rapora ve plana uygunluk; kaynağın söylediğinden fazlasını söyleme denetimi |
-| IDE yardımcısı | GitHub Copilot (VS Code) | Kullanıcı kod yazarken satır içi öneri |
-| İkinci görüş / demo arayüzü | Antigravity | Farklı model ailesinden bağımsız bakış; demo arayüz taslağı |
-| Danışma masası | DeepSeek (VS Code içi web sohbet, kullanıcı elle kullanır) | Kullanıcının elle sorduğu ikinci görüş, Türkçe metin denemesi |
+| İkinci geliştirici | GitHub Copilot CLI (`copilot -p`, Auto model) + VS Code satır içi öneri | Sınırlı, iyi tanımlı düzeltmeler; kullanıcı kod yazarken öneri |
+| **İkinci kontrolcü** | Antigravity (`agy -p --mode plan`, Gemini 4 Hydrogen) | Claude dışı model ailesinden bağımsız inceleme (salt okunur); demo arayüz taslağı |
+| Danışma / D7 adayı | DeepSeek (Ollama `deepseek-r1:8b`) | Türkçe diyalog örneklerine ikinci bakış; modelden bağımsızlık deneyinde aday diyalog modeli |
 | Saha (ürünün parçası, çalışan değil) | Ollama: qwen2.5:7b, llama3.1:8b, llama3.2:3b | Aşama 2 diyalog modeli (qwen), D7 modelden bağımsızlık (llama3.1), duman testi (llama3.2) |
 
 ## Kurallar
 
 1. Hiçbir iş **Tester** geçmeden ve **Kontrolcü** onaylamadan teslim edilmez.
-2. İşi yazan, kendi işini kontrol edemez; kontrolcü yazandan ayrı bir ajandır.
+2. İşi yazan, kendi işini kontrol edemez; kontrolcü yazandan ayrı bir ajandır. Push öncesi incelemede Claude Kontrolcü'ye ek olarak Antigravity (farklı model ailesi) de bakar.
 3. Akış: CEO görev verir → geliştirici yazar → Tester test eder (başarısızsa geri) → Kontrolcü inceler → CEO birleştirir → kullanıcıya sunulur.
-4. Ollama modelleri kod yazmaz, kontrol yapmaz; yalnızca ürünün içinde ve test hedefi olarak kullanılır.
+4. Ollama modelleri kod yazmaz, kod/hesap kontrolü yapmaz; ürünün içinde ve test hedefi olarak kullanılır. Tek istisna DeepSeek'in Türkçe diyalog örneklerine verdiği danışma görüşüdür; bağlayıcı değildir, Tester/Kontrolcü onayının yerine geçmez.
 5. Bulgu ara rapor veya TÜBİTAK başvurusundaki plan varsayımlarıyla çelişirse belge değiştirilmez; önce kullanıcıya sorulur.
 6. Hesaplanan astronomik değerler (gezegen konumu, ev, açı) bağımsız bir kaynakla doğrulanmadan "doğru" sayılmaz.
 7. Uydurma künye, uydurma sonuç, test edilmemiş "çalışıyor" iddiası yasaktır. Sonuçlar olduğu gibi raporlanır.

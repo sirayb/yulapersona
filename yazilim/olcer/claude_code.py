@@ -75,6 +75,8 @@ def ice_aktar(kok: Path | str | None = None, db: Path | str | None = None) -> Ic
             sonuc.dosya += 1
             with open(dosya, encoding="utf-8") as f:
                 for satir in f:
+                    if not satir.strip():
+                        continue
                     try:
                         kayit = json.loads(satir)
                     except json.JSONDecodeError:
@@ -101,6 +103,12 @@ def ice_aktar(kok: Path | str | None = None, db: Path | str | None = None) -> Ic
                     }
                     cw = int(u.get("cache_creation_input_tokens") or 0)
                     cw1h = cache_1h(u)
+                    server_usage = u.get("server_tool_use")
+                    web_arama = (
+                        int(server_usage.get("web_search_requests") or 0)
+                        if isinstance(server_usage, dict)
+                        else 0
+                    )
                     varsayim = 1 if (cw1h is None and cw > 0) else 0
                     vardi = con.execute(
                         "SELECT 1 FROM cagri WHERE kaynak_anahtar = ?", (anahtar,)).fetchone()
@@ -108,11 +116,12 @@ def ice_aktar(kok: Path | str | None = None, db: Path | str | None = None) -> Ic
                     cur = con.execute(
                         """INSERT INTO cagri (zaman_utc, saglayici, model, input_tokens,
                            output_tokens, cache_read_tokens, cache_write_tokens, cache_write_1h_tokens,
-                           cache_ttl_varsayim, sure_ms, amac, basari, hata, kaynak_anahtar, ek)
-                           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                           cache_ttl_varsayim, web_arama, sure_ms, amac, basari, hata, kaynak_anahtar, ek)
+                           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                            ON CONFLICT(kaynak_anahtar) DO UPDATE SET
                              cache_write_1h_tokens = excluded.cache_write_1h_tokens,
-                             cache_ttl_varsayim = excluded.cache_ttl_varsayim""",
+                             cache_ttl_varsayim = excluded.cache_ttl_varsayim,
+                             web_arama = excluded.web_arama""",
                         (
                             kayit.get("timestamp") or "",
                             "anthropic",
@@ -123,6 +132,7 @@ def ice_aktar(kok: Path | str | None = None, db: Path | str | None = None) -> Ic
                             cw,
                             int(cw1h or 0),
                             varsayim,
+                            web_arama,
                             None,
                             AMAC,
                             0 if (hata or kayit.get("isApiErrorMessage")) else 1,

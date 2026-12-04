@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS cagri (
     cache_write_tokens INTEGER NOT NULL DEFAULT 0,  -- toplam önbellek yazma
     cache_write_1h_tokens INTEGER NOT NULL DEFAULT 0,  -- toplamın 1 saatlik kısmı; kalan 5 dk
     cache_ttl_varsayim INTEGER NOT NULL DEFAULT 0,  -- 1: TTL kırılımı yoktu, tümü 5 dk sayıldı
+    web_arama         INTEGER NOT NULL DEFAULT 0,
     sure_ms            REAL,
     amac               TEXT    NOT NULL,
     deney_id           TEXT,
@@ -54,7 +55,7 @@ def baglan(db: Path | str | None = None) -> sqlite3.Connection:
     con.row_factory = sqlite3.Row
     con.executescript(_SEMA)
     sutunlar = {r["name"] for r in con.execute("PRAGMA table_info(cagri)")}
-    for ad in ("cache_write_1h_tokens", "cache_ttl_varsayim"):  # eski defter göçü
+    for ad in ("cache_write_1h_tokens", "cache_ttl_varsayim", "web_arama"):  # eski defter göçü
         if ad not in sutunlar:
             con.execute(f"ALTER TABLE cagri ADD COLUMN {ad} INTEGER NOT NULL DEFAULT 0")
     return con
@@ -74,6 +75,7 @@ def kaydet(
     cache_read_tokens: int = 0,
     cache_write_tokens: int = 0,
     cache_write_1h_tokens: int | None = None,
+    web_arama: int = 0,
     sure_ms: float | None = None,
     deney_id: str | None = None,
     karakter_id: str | None = None,
@@ -99,8 +101,8 @@ def kaydet(
         cur = con.execute(
             """INSERT OR IGNORE INTO cagri (zaman_utc, saglayici, model, input_tokens, output_tokens,
                cache_read_tokens, cache_write_tokens, cache_write_1h_tokens, cache_ttl_varsayim,
-               sure_ms, amac, deney_id, karakter_id, basari, hata, kaynak_anahtar, ek)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+               web_arama, sure_ms, amac, deney_id, karakter_id, basari, hata, kaynak_anahtar, ek)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 zaman_utc or simdi_utc(),
                 saglayici,
@@ -111,6 +113,7 @@ def kaydet(
                 int(cache_write_tokens or 0),
                 int(cache_write_1h_tokens or 0),
                 1 if (cache_write_1h_tokens is None and (cache_write_tokens or 0) > 0) else 0,
+                int(web_arama or 0),
                 sure_ms,
                 amac,
                 deney_id,

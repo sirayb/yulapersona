@@ -99,7 +99,7 @@ def test_cli_rapor_ve_tahmin(tmp_path, capsys, monkeypatch):
     assert main(["--db", str(db), "rapor", "--ay", "--amac", "diyalog"]) == 0
     out = capsys.readouterr().out
     assert "llama3.2:3b" in out and "[Ay kırılımı (UTC)]" in out
-    assert main(["tahmin", "--tur", "12800", "--girdi", "2000", "--cikti", "300",
-                 "--model", "claude-haiku-5-5"]) == 0
+    assert main(["--db", str(tmp_path / "tahmin.sqlite"), "tahmin", "--tur", "12800",
+                 "--girdi", "2000", "--cikti", "300", "--model", "claude-haiku-5-5"]) == 0
     out = capsys.readouterr().out
     assert "12,800 tur" in out and "4.4800 USD" in out

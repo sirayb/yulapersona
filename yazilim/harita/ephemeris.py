@@ -192,8 +192,14 @@ def calc_houses(jd_ut: float, latitude: float, longitude: float) -> Houses:
     try:
         cusps, ascmc = swe.houses_ex(jd_ut, latitude, longitude, b"P")
         system, fallback = "Placidus", False
-    except swe.Error:
-        cusps, ascmc = swe.houses_ex(jd_ut, latitude, longitude, b"O")
+    except swe.Error as placidus_error:
+        try:
+            cusps, ascmc = swe.houses_ex(jd_ut, latitude, longitude, b"O")
+        except swe.Error as porphyry_error:
+            raise ValueError(
+                "Evler hesaplanamadı: Placidus ve Porphyry başarısız oldu "
+                f"({placidus_error}; {porphyry_error})."
+            ) from porphyry_error
         system, fallback = "Porphyry", True
     return Houses(
         system=system,

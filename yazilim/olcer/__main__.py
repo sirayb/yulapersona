@@ -43,36 +43,59 @@ def main(argv: list[str] | None = None) -> int:
     k.add_argument("deger", nargs="?")
 
     a = ap.parse_args(argv)
-    ayar = rapor.ayarlari_yukle()
+    try:
+        ayar = rapor.ayarlari_yukle()
+    except ValueError as exc:  # ör. OLCER_USD_TRY=abc veya <= 0
+        print(f"Hata: ayarlar okunamadı: {exc}", file=sys.stderr)
+        return 2
 
     def kurlu_ayar():
         k = kur_getir(a.db, elle=ayar.get("USD_TRY"))
         return {**ayar, "USD_TRY": k.deger}, k.aciklama
 
     if a.komut == "rapor":
-        satirlar = defter.satirlar(a.db, amac=a.amac, model=a.model)
-        ayar_k, aciklama = kurlu_ayar()
-        print(rapor.rapor_metni(satirlar, fiyatlari_yukle(), ayar_k, gunluk=a.gun, aylik=a.ay,
-                                kur_aciklama=aciklama))
+        try:
+            satirlar = defter.satirlar(a.db, amac=a.amac, model=a.model)
+            ayar_k, aciklama = kurlu_ayar()
+            print(rapor.rapor_metni(satirlar, fiyatlari_yukle(), ayar_k, gunluk=a.gun, aylik=a.ay,
+                                    kur_aciklama=aciklama))
+        except ValueError as exc:
+            print(f"Hata: {exc}", file=sys.stderr)
+            return 2
     elif a.komut == "ice-aktar-claude-code":
         s = claude_code.ice_aktar(a.kok, a.db)
         print(f"dosya: {s.dosya} | usage satırı: {s.kullanim_satiri} | tekil mesaj: {s.tekil_mesaj} | "
               f"yeni: {s.yeni} | zaten vardı: {s.zaten_vardi} | bozuk satır: {s.bozuk_satir}")
     elif a.komut == "tahmin":
-        ayar_k, aciklama = kurlu_ayar()
-        sonuc = rapor.tahmin(
-            fiyatlari_yukle(), ayar_k, model=a.model, tur=a.tur, girdi=a.girdi, cikti=a.cikti,
-            cache_okuma=a.cache_okuma, cache_yazma=a.cache_yazma, cache_yazma_1sa=a.cache_yazma_1sa,
-            saglayici=a.saglayici, ay_sayisi=a.ay_sayisi,
-        )
-        print(rapor.tahmin_metni(sonuc, ayar_k["USD_TRY"], aciklama))
+        try:
+            ayar_k, aciklama = kurlu_ayar()
+            sonuc = rapor.tahmin(
+                fiyatlari_yukle(), ayar_k, model=a.model, tur=a.tur, girdi=a.girdi, cikti=a.cikti,
+                cache_okuma=a.cache_okuma, cache_yazma=a.cache_yazma, cache_yazma_1sa=a.cache_yazma_1sa,
+                saglayici=a.saglayici, ay_sayisi=a.ay_sayisi,
+            )
+            print(rapor.tahmin_metni(sonuc, ayar_k["USD_TRY"], aciklama))
+        except ValueError as exc:
+            print(f"Hata: {exc}", file=sys.stderr)
+            return 2
     elif a.komut == "kur":
-        if a.deger is not None:
-            yeni = None if a.deger.lower() in ("yok", "null") else float(a.deger.replace(",", "."))
-            ayar = rapor.kur_ayarla(yeni)
-            print(f"elle geçersiz kılma: {ayar['USD_TRY'] or 'yok (TCMB kullanılır)'}")
-        ayar_k, aciklama = kurlu_ayar()
-        print(f"USD_TRY = {ayar_k['USD_TRY'] or 'kur yok'} ({aciklama})")
+        try:
+            if a.deger is not None:
+                if a.deger.lower() in ("yok", "null"):
+                    yeni = None
+                else:
+                    try:
+                        yeni = float(a.deger.replace(",", "."))
+                    except ValueError as exc:
+                        raise ValueError("Kur sayısal olmalı; 'yok' veya pozitif bir değer girin.") from exc
+                rapor.kur_ayarla(yeni)
+                ayar = rapor.ayarlari_yukle()
+                print(f"elle geçersiz kılma: {ayar['USD_TRY'] or 'yok (TCMB kullanılır)'}")
+            ayar_k, aciklama = kurlu_ayar()
+            print(f"USD_TRY = {ayar_k['USD_TRY'] or 'kur yok'} ({aciklama})")
+        except ValueError as exc:
+            print(f"Hata: {exc}", file=sys.stderr)
+            return 2
     return 0
 
 

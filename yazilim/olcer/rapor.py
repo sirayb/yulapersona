@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import math
+import os
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -12,6 +14,7 @@ from .claude_code import AMAC as CC_AMAC
 from .fiyat import SIFIR, TOKEN_TURLERI, Maliyet, maliyet_hesapla
 
 AYAR_DOSYASI = Path(__file__).with_name("ayarlar.json")
+AYARLAR_YEREL_DOSYASI = Path(__file__).resolve().parents[1] / "veri" / "ayarlar_yerel.json"
 # Claude Code bölümünde kullanılmasa da her zaman gösterilen modeller
 CC_ANA_MODELLER = ("claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5-2")
 
@@ -19,19 +22,35 @@ CC_ANA_MODELLER = ("claude-sonnet-5-5", "claude-opus-5-5", "claude-fable-5-2")
 # --- ayarlar -----------------------------------------------------------------
 
 def ayarlari_yukle(yol: Path | str | None = None) -> dict:
-    with open(yol or AYAR_DOSYASI, encoding="utf-8") as f:
-        return json.load(f)
+    with open(AYAR_DOSYASI if yol is None else yol, encoding="utf-8") as f:
+        ayar = json.load(f)
+    if yol is None:
+        if AYARLAR_YEREL_DOSYASI.exists():
+            with open(AYARLAR_YEREL_DOSYASI, encoding="utf-8") as f:
+                ayar.update(json.load(f))
+        ortam_kuru = os.environ.get("OLCER_USD_TRY")
+        if ortam_kuru is not None:
+            ayar["USD_TRY"] = float(ortam_kuru.replace(",", "."))
+    if ayar.get("USD_TRY") is not None:
+        ayar["USD_TRY"] = float(ayar["USD_TRY"])
+        if not math.isfinite(ayar["USD_TRY"]) or ayar["USD_TRY"] <= 0:
+            raise ValueError("kur pozitif ve sonlu olmalı")
+    return ayar
 
 
 def kur_ayarla(deger: float | None, yol: Path | str | None = None) -> dict:
     """Elle kur geçersiz kılma (None = kaldır, TCMB kullanılır)."""
-    yol = Path(yol or AYAR_DOSYASI)
-    ayar = ayarlari_yukle(yol)
-    if deger is not None and deger <= 0:
+    yol = Path(yol or AYARLAR_YEREL_DOSYASI)
+    ayar = {}
+    if yol.exists():
+        with open(yol, encoding="utf-8") as f:
+            ayar = json.load(f)
+    if deger is not None and (not math.isfinite(deger) or deger <= 0):
         raise ValueError("kur pozitif olmalı")
     ayar["USD_TRY"] = deger
+    yol.parent.mkdir(parents=True, exist_ok=True)
     yol.write_text(json.dumps(ayar, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    return ayar
+    return ayarlari_yukle() if yol == AYARLAR_YEREL_DOSYASI else ayar
 
 
 # --- toplama -----------------------------------------------------------------
@@ -53,6 +72,7 @@ class Toplam:
     cache_write_5m: int = 0
     cache_write_1h: int = 0
     ttl_varsayim: int = 0
+    web_arama: int = 0
     maliyet: Maliyet = field(default_factory=lambda: SIFIR)
     eksik_cagri: int = 0
 
@@ -67,6 +87,7 @@ class Toplam:
         self.cache_write_5m += cw - cw1h
         self.cache_write_1h += cw1h
         self.ttl_varsayim += _get(s, "cache_ttl_varsayim")
+        self.web_arama += _get(s, "web_arama")
         self.maliyet = self.maliyet + m
         self.eksik_cagri += 1 if m.eksik else 0
 
@@ -81,6 +102,7 @@ def satir_maliyeti(tablo: dict, s) -> Maliyet:
         s["cache_read_tokens"],
         s["cache_write_tokens"],
         _get(s, "cache_write_1h_tokens"),
+        _get(s, "web_arama"),
     )
 
 
@@ -123,12 +145,19 @@ class ButceSatiri:
     uyari: bool
 
 
+def _aylik_tavan(ayar: dict) -> float:
+    tavan = float(ayar["aylik_tavan_TL"])
+    if tavan <= 0:
+        raise ValueError("Aylık tavan TL değeri pozitif olmalı.")
+    return tavan
+
+
 def butce(
     satirlar: Iterable, tablo: dict, ayar: dict, *, dahil: Callable = lambda s: True
 ) -> list[ButceSatiri]:
     """Ay bazında harcama ve aylık tavana oran. Kur yoksa TL/oran None, uyarı verilemez."""
     kur = ayar.get("USD_TRY")
-    tavan = float(ayar["aylik_tavan_TL"])
+    tavan = _aylik_tavan(ayar)
     esik = float(ayar.get("uyari_orani", 0.8))
     sonuc = []
     for a, t in grupla([s for s in satirlar if dahil(s)], tablo, ay).items():
@@ -179,19 +208,20 @@ def _tokenler(t: Toplam) -> list[str]:
 
 
 def _kirilim(baslik: str, gruplar: dict[str, Toplam], kur) -> str:
-    basliklar = [baslik, "çağrı", "hata", *_TOKEN_BASLIK, "USD", "TL", "durum"]
-    satir = [[k, str(t.cagri), str(t.hata), *_tokenler(t), _usd(t.maliyet),
+    basliklar = [baslik, "çağrı", "hata", *_TOKEN_BASLIK, "web_arama", "USD", "TL", "durum"]
+    satir = [[k, str(t.cagri), str(t.hata), *_tokenler(t), str(t.web_arama), _usd(t.maliyet),
               _tl(t.maliyet.usd, t.maliyet.eksik, kur), _durum(t)] for k, t in gruplar.items()]
     return metin_tablo(basliklar, satir)
 
 
 def _kalem_tablosu(gruplar: dict[str, Toplam]) -> str:
     """Token türü başına USD."""
-    basliklar = ["model", *(f"$ {t}" for t in TOKEN_TURLERI), "$ toplam"]
+    basliklar = ["model", *(f"$ {t}" for t in TOKEN_TURLERI), "$ web_arama", "$ toplam"]
     satir = []
     for k, t in gruplar.items():
         kal = t.maliyet.kalemler
-        satir.append([k, *(f"{kal.get(tur, 0.0):,.4f}" for tur in TOKEN_TURLERI), _usd(t.maliyet)])
+        satir.append([k, *(f"{kal.get(tur, 0.0):,.4f}" for tur in TOKEN_TURLERI),
+                      f"{kal.get('web_arama', 0.0):,.4f}", _usd(t.maliyet)])
     return metin_tablo(basliklar, satir)
 
 
@@ -227,7 +257,7 @@ def rapor_metni(
     kur_aciklama: str | None = None,
 ) -> str:
     kur = ayar.get("USD_TRY")
-    tavan = float(ayar["aylik_tavan_TL"])
+    tavan = _aylik_tavan(ayar)
     esik = float(ayar.get("uyari_orani", 0.8))
     carp = tablo.get("cache_carpanlari", {})
     p = [
@@ -237,7 +267,8 @@ def rapor_metni(
         + f" | aylık tavan: {tavan:,.0f} TL | uyarı eşiği: %{esik * 100:.0f}",
         f"Fiyat: fiyatlar.json; önbellek yazma 5dk = {carp.get('cache_write_5m_carpan')} x input, "
         f"1sa = {carp.get('cache_write_1h_carpan')} x input (kaynak: {carp.get('kaynak', '?')}).",
-        "Not: '>=' / EKSIK = fiyatı bilinmeyen token türü var; tutar yalnızca bilinen kısımdır (alt sınır).",
+        f"Web arama: ${tablo.get('web_arama', {}).get('usd', 0):.2f} / arama.",
+        "Not: '>=' / EKSIK = fiyatı bilinmeyen token/arama türü var; tutar yalnızca bilinen kısımdır (alt sınır).",
     ]
     if not satirlar:
         p.append("\n(kayıt yok)")
@@ -297,13 +328,15 @@ def tahmin(
 ) -> dict:
     """Tur başına aynı token profiliyle toplam maliyet tahmini (fiyat kademesi tur başına uygulanır).
     `cache_yazma` 5 dk, `cache_yazma_1sa` 1 saat önbellek yazmasıdır."""
+    if ay_sayisi <= 0:
+        raise ValueError("Ay sayısı pozitif olmalı.")
     if saglayici is None:
         saglayici = tablo.get("modeller", {}).get(model, {}).get("saglayici", "anthropic")
     tek = maliyet_hesapla(tablo, saglayici, model, girdi, cikti, cache_okuma,
                           cache_yazma + cache_yazma_1sa, cache_yazma_1sa)
     kur = ayar.get("USD_TRY")
     toplam_usd = tek.usd * tur
-    toplam_tavan = float(ayar["aylik_tavan_TL"]) * ay_sayisi
+    toplam_tavan = _aylik_tavan(ayar) * ay_sayisi
     return {
         "model": model,
         "saglayici": saglayici,

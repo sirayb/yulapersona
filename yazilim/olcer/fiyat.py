@@ -71,6 +71,7 @@ def maliyet_hesapla(
     cache_read_tokens: int = 0,
     cache_write_tokens: int = 0,
     cache_write_1h_tokens: int = 0,
+    web_arama: int = 0,
 ) -> Maliyet:
     """`cache_write_tokens` toplam önbellek yazmadır; `cache_write_1h_tokens` bunun 1 saatlik kısmıdır,
     kalanı 5 dakikalık sayılır."""
@@ -84,28 +85,34 @@ def maliyet_hesapla(
         "cache_write_1h": cw1h,
     }
     kayit = model_fiyati(tablo, saglayici, model)
-    if kayit is None:
-        kullanilan = tuple(t for t in TOKEN_TURLERI if sayilar[t] > 0)
-        return Maliyet(0.0, bool(kullanilan), kullanilan)
-
-    fiyat = kayit
-    uzun = kayit.get("uzun_istem")
-    if uzun is not None:
-        istem = sayilar["input"] + sayilar["cache_read"] + cw
-        if istem > uzun["esik_token"]:
-            fiyat = uzun
-
     usd = 0.0
     eksik: list[str] = []
     kalem: dict[str, float] = {}
-    for tur in TOKEN_TURLERI:
-        n = sayilar[tur]
-        if n <= 0:
-            continue
-        birim = birim_fiyat(tablo, fiyat, tur)
-        if birim is None:
-            eksik.append(tur)
-            continue
-        kalem[tur] = n * birim / 1_000_000
-        usd += kalem[tur]
+    if kayit is None:
+        eksik.extend(t for t in TOKEN_TURLERI if sayilar[t] > 0)
+    else:
+        fiyat = kayit
+        uzun = kayit.get("uzun_istem")
+        if uzun is not None:
+            istem = sayilar["input"] + sayilar["cache_read"] + cw
+            if istem > uzun["esik_token"]:
+                fiyat = uzun
+        for tur in TOKEN_TURLERI:
+            n = sayilar[tur]
+            if n <= 0:
+                continue
+            birim = birim_fiyat(tablo, fiyat, tur)
+            if birim is None:
+                eksik.append(tur)
+                continue
+            kalem[tur] = n * birim / 1_000_000
+            usd += kalem[tur]
+    web_arama = int(web_arama or 0)
+    if web_arama > 0:
+        web_fiyati = tablo.get("web_arama", {}).get("usd")
+        if web_fiyati is None:
+            eksik.append("web_arama")
+        else:
+            kalem["web_arama"] = web_arama * float(web_fiyati)
+            usd += kalem["web_arama"]
     return Maliyet(usd, bool(eksik), tuple(eksik), kalem)

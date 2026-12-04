@@ -1,11 +1,13 @@
 """USD/TRY kuru: TCMB `today.xml` (USD ForexSelling), SQLite'ta günlük önbellek.
 
-Öncelik: ayarlar.json `USD_TRY` (elle geçersiz kılma) > bugün alınmış önbellek > TCMB isteği >
+Öncelik: elle geçersiz kılma (OLCER_USD_TRY > yazilim/veri/ayarlar_yerel.json > geriye uyum için
+olcer/ayarlar.json `USD_TRY`) > bugün alınmış önbellek > TCMB isteği >
 ağ hatasında son bilinen kur (tarihiyle). Hiçbiri yoksa kur yok.
 """
 
 from __future__ import annotations
 
+import math
 import urllib.request
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
@@ -71,8 +73,10 @@ def kur_getir(
     indir: Callable[[], bytes] | None = None,
     bugun: date | None = None,
 ) -> Kur:
-    if elle:
-        return Kur(float(elle), "elle geçersiz kılma (ayarlar.json USD_TRY)")
+    if elle is not None:
+        if not math.isfinite(elle) or elle <= 0:
+            raise ValueError("kur pozitif olmalı")
+        return Kur(float(elle), "elle geçersiz kılma (yerel ayar)")
     gun = (bugun or date.today()).isoformat()
     con = baglan(db)
     try:
