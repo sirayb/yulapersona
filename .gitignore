@@ -1,0 +1,25 @@
+# Varsayılan: her şeyi yok say, yalnızca izin verilenleri takip et
+/*
+!/.gitignore
+!/AGENTS.md
+!/yazilim/
+!/LICENSE
+!/LICENSES/
+!/NOTICE.md
+
+# yazilim içinde
+yazilim/.venv/
+yazilim/tests/data/*.bsp
+yazilim/veri/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+.env
+.env.*
+*.key
+*.pem
+*.sqlite
+*.db
+yazilim/**/*.pdf
+*.se1

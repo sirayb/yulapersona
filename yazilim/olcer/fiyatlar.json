@@ -1,0 +1,73 @@
+{
+  "birim": "USD / 1M token",
+  "aciklama": "Modelde açık değer varsa o kullanılır; cache_read null ise cache_read_carpan x input, cache_write_5m/1h null ise ilgili çarpan x input (fiyat kademesinin input'u). Model tabloda yoksa ve token kullanılmışsa maliyet 'eksik' işaretlenir; uydurma çarpan uygulanmaz.",
+  "cache_carpanlari": {
+    "cache_read_carpan": 0.1,
+    "cache_write_5m_carpan": 1.25,
+    "cache_write_1h_carpan": 2.0,
+    "kaynak": "claude-api skill: shared/cost-optimization.md ve shared/evals/build-eval.md (cache yazma 5 dk = 1.25 x input, 1 saat = 2 x input; cache okuma = 0.1 x input); resmi sayfadan doğrulanmalı",
+    "tarih": "2026-12-03"
+  },
+  "modeller": {
+    "claude-opus-5-5": {
+      "saglayici": "anthropic",
+      "input": 4,
+      "output": 20,
+      "cache_read": 0.20,
+      "cache_write_5m": null,
+      "cache_write_1h": null,
+      "kaynak": "claude-api skill önbelleği; resmi sayfadan doğrulanmalı (cache_write: çarpan)",
+      "tarih": "2026-11-03"
+    },
+    "claude-sonnet-5-5": {
+      "saglayici": "anthropic",
+      "input": 2,
+      "output": 10,
+      "cache_read": 0.10,
+      "cache_write_5m": null,
+      "cache_write_1h": null,
+      "kaynak": "claude-api skill önbelleği; resmi sayfadan doğrulanmalı (cache_write: çarpan)",
+      "tarih": "2026-11-03"
+    },
+    "claude-haiku-5-5": {
+      "saglayici": "anthropic",
+      "input": 0.10,
+      "output": 0.50,
+      "cache_read": 0.01,
+      "cache_write_5m": null,
+      "cache_write_1h": null,
+      "uzun_istem": {
+        "esik_token": 100000,
+        "aciklama": "istem (input + cache_read + cache_write) esik_token'ı aşarsa bu fiyatlar kullanılır; cache fiyatları çarpan x 0.50",
+        "input": 0.50,
+        "output": 2.50,
+        "cache_read": null,
+        "cache_write_5m": null,
+        "cache_write_1h": null
+      },
+      "kaynak": "claude-api skill önbelleği; resmi sayfadan doğrulanmalı (cache_read = 0.1 x 0.10; cache_write: çarpan)",
+      "tarih": "2026-11-03"
+    },
+    "claude-fable-5-2": {
+      "saglayici": "anthropic",
+      "input": 8,
+      "output": 40,
+      "cache_read": 0.20,
+      "cache_write_5m": null,
+      "cache_write_1h": null,
+      "kaynak": "claude-api skill önbelleği; resmi sayfadan doğrulanmalı (cache_write: çarpan)",
+      "tarih": "2026-11-03"
+    }
+  },
+  "saglayici_varsayilan": {
+    "ollama": {
+      "input": 0,
+      "output": 0,
+      "cache_read": 0,
+      "cache_write_5m": 0,
+      "cache_write_1h": 0,
+      "kaynak": "yerel çalıştırma (Ollama); API ücreti yok, elektrik/donanım dahil değil",
+      "tarih": "2026-12-03"
+    }
+  }
+}

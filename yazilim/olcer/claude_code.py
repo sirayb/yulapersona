@@ -1,0 +1,142 @@
+"""Claude Code oturum transkriptlerinden (`*.jsonl`) kullanım içe aktarma.
+
+Doğrulanan biçim (2026-12-03, Claude Code 2.1.31x): her satır bir JSON nesnesi; kullanım
+`type == "assistant"` satırlarında `message.usage` altında (`input_tokens`, `output_tokens`,
+`cache_read_input_tokens`, `cache_creation_input_tokens`), model `message.model`, kimlik
+`message.id` ve üst düzeyde `requestId`. Önbellek yazma TTL kırılımı
+`message.usage.cache_creation.ephemeral_5m_input_tokens` / `ephemeral_1h_input_tokens` altında
+(2026-12-03 itibarıyla tüm tekil mesajlarda var ve toplamı `cache_creation_input_tokens`'a eşit);
+yoksa tümü 5 dk sayılır ve satır `cache_ttl_varsayim=1` işaretlenir. Aynı yanıt, her içerik bloğu için ayrı satır olarak aynı
+`message.id` ve aynı `usage` ile tekrarlanır; bu yüzden `message.id` ile tekilleştirilir.
+Defterde `kaynak_anahtar = "claude_code:<message.id>"` UNIQUE olduğundan tekrar içe aktarma çift
+saymaz.
+
+Bu kullanım Claude aboneliği kapsamındadır; raporda "API eşdeğeri" olarak gösterilir.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+from .defter import baglan
+from .sarmalayici import cache_1h
+
+AMAC = "gelistirme_claude_code"
+
+# Repo kökü: yazilim/olcer/claude_code.py -> parents[2]
+PROJE_KOKU = Path(__file__).resolve().parents[2]
+
+
+def claude_code_klasoru(proje_koku: Path = PROJE_KOKU) -> Path:
+    """Claude Code'un bu proje için transkript klasörü.
+
+    Claude Code klasör adını proje yolundan türetir: sürücü harfi küçük, harf/rakam dışındaki
+    her karakter '-' olur (ör. ``C:\\Users\\ad\\proje`` -> ``c--Users-ad-proje``).
+    ``OLCER_CC_KOK`` ortam değişkeni verilirse o kullanılır.
+    """
+    ortam = os.environ.get("OLCER_CC_KOK")
+    if ortam:
+        return Path(ortam)
+    yol = str(proje_koku.resolve())
+    if len(yol) > 1 and yol[1] == ":":
+        yol = yol[0].lower() + yol[1:]
+    return Path.home() / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", yol)
+
+
+VARSAYILAN_KOK = claude_code_klasoru()
+
+
+@dataclass
+class IceAktarmaSonucu:
+    dosya: int = 0
+    kullanim_satiri: int = 0  # usage içeren assistant satırı (tekrarlar dahil)
+    tekil_mesaj: int = 0  # bu çalıştırmada görülen tekil mesaj
+    yeni: int = 0  # deftere yeni yazılan
+    zaten_vardi: int = 0
+    bozuk_satir: int = 0
+
+
+def _anahtar(kayit: dict, mesaj: dict) -> str | None:
+    kimlik = mesaj.get("id") or kayit.get("requestId") or kayit.get("uuid")
+    return f"claude_code:{kimlik}" if kimlik else None
+
+
+def ice_aktar(kok: Path | str | None = None, db: Path | str | None = None) -> IceAktarmaSonucu:
+    kok = Path(kok) if kok else VARSAYILAN_KOK
+    sonuc = IceAktarmaSonucu()
+    gorulen: set[str] = set()
+    con = baglan(db)
+    try:
+        for dosya in sorted(kok.rglob("*.jsonl")):
+            sonuc.dosya += 1
+            with open(dosya, encoding="utf-8") as f:
+                for satir in f:
+                    try:
+                        kayit = json.loads(satir)
+                    except json.JSONDecodeError:
+                        sonuc.bozuk_satir += 1
+                        continue
+                    if not isinstance(kayit, dict) or kayit.get("type") != "assistant":
+                        continue
+                    mesaj = kayit.get("message")
+                    if not isinstance(mesaj, dict) or not isinstance(mesaj.get("usage"), dict):
+                        continue
+                    sonuc.kullanim_satiri += 1
+                    anahtar = _anahtar(kayit, mesaj)
+                    if anahtar is None or anahtar in gorulen:
+                        continue
+                    gorulen.add(anahtar)
+                    u = mesaj["usage"]
+                    hata = kayit.get("error")
+                    ek = {
+                        "oturum": kayit.get("sessionId"),
+                        "ajan": kayit.get("agentId"),
+                        "request_id": kayit.get("requestId"),
+                        "dosya": str(dosya.relative_to(kok)),
+                        "api_esdegeri": True,
+                    }
+                    cw = int(u.get("cache_creation_input_tokens") or 0)
+                    cw1h = cache_1h(u)
+                    varsayim = 1 if (cw1h is None and cw > 0) else 0
+                    vardi = con.execute(
+                        "SELECT 1 FROM cagri WHERE kaynak_anahtar = ?", (anahtar,)).fetchone()
+                    # Varsa yalnızca TTL kırılımını güncelle (eski şemayla aktarılmış satırların göçü).
+                    cur = con.execute(
+                        """INSERT INTO cagri (zaman_utc, saglayici, model, input_tokens,
+                           output_tokens, cache_read_tokens, cache_write_tokens, cache_write_1h_tokens,
+                           cache_ttl_varsayim, sure_ms, amac, basari, hata, kaynak_anahtar, ek)
+                           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                           ON CONFLICT(kaynak_anahtar) DO UPDATE SET
+                             cache_write_1h_tokens = excluded.cache_write_1h_tokens,
+                             cache_ttl_varsayim = excluded.cache_ttl_varsayim""",
+                        (
+                            kayit.get("timestamp") or "",
+                            "anthropic",
+                            mesaj.get("model") or "bilinmiyor",
+                            int(u.get("input_tokens") or 0),
+                            int(u.get("output_tokens") or 0),
+                            int(u.get("cache_read_input_tokens") or 0),
+                            cw,
+                            int(cw1h or 0),
+                            varsayim,
+                            None,
+                            AMAC,
+                            0 if (hata or kayit.get("isApiErrorMessage")) else 1,
+                            str(hata) if hata else None,
+                            anahtar,
+                            json.dumps(ek, ensure_ascii=False),
+                        ),
+                    )
+                    if not vardi:
+                        sonuc.yeni += 1
+                    else:
+                        sonuc.zaten_vardi += 1
+        con.commit()
+    finally:
+        con.close()
+    sonuc.tekil_mesaj = len(gorulen)
+    return sonuc

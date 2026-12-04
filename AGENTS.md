@@ -1,0 +1,43 @@
+# AGENTS.md — YYI-1046 Yazılım Şirketi
+
+Bu dosya, bu klasörde çalışan tüm yapay zekâ araçları (Claude Code, GitHub Copilot, Antigravity, DeepSeek, Ollama modelleri) için ortak kuralları tanımlar.
+
+## Proje
+
+RTEÜ Bilgisayar Mühendisliği bitirme tezi YYI-1046 (Şiray Sanem Bozdoğan, Duha Beyza Güngör; danışman Doç. Dr. Yıldıran Yılmaz).
+Konu: doğum verisinden kodla hesaplanan sembolik şemadan (doğum haritası) bir kez üretilen **sabit karakter kartı** + önceden hesaplanabilen **günlük durum** (gökyüzü takvimi) ile küçük yerel modelde konuşan LLM karakterleri.
+Astrolojinin doğruluğu iddia edilmez; yalnızca yapılandırılmış bir kişilik dili ve zamanlama kaynağı olarak kullanılır.
+
+Ayrıntı: `teamse yüklenenler/YYI-1046_O4_AraRapor.pdf` (Bölüm 3: mimari, Tablo 3.1 katmanlar, Tablo 3.3 ölçümler).
+
+## Kod
+
+- Kod `yazilim/` altında. Sanal ortam: `yazilim/.venv` (Python 3.14).
+- Yığın: Python, pyswisseph (Swiss Ephemeris), Pydantic, FastAPI, SQLite, pytest.
+- Testler: `yazilim/.venv/Scripts/python -m pytest yazilim/tests`
+- Tanımlayıcılar İngilizce, açıklamalar ve kullanıcıya dönük metin Türkçe olabilir.
+- Gizli bilgi (API anahtarı, token) koda veya depoya yazılmaz.
+
+## Şirket yapısı
+
+| Rol | Üye | Görev |
+|---|---|---|
+| Yönetim kurulu | Şiray (kullanıcı) | Son onay, danışmanla iletişim, kapsam kararları |
+| CEO | Claude Opus 5.5 (Claude Code ana oturumu) | Planlama, iş dağıtımı, birleştirme, kullanıcıya rapor |
+| Baş geliştirici | Claude Opus 5.5 (alt ajan; Fable 5.2 istendi ama bu hesapta çağrılar Opus 5.5'e gidiyor, ölçer kayıtlarıyla doğrulandı) | Kodlama görevleri |
+| **Tester (zorunlu)** | Claude Sonnet 5.5 (alt ajan) | Test yazar ve çalıştırır; hesapları bağımsız kaynakla karşılaştırır |
+| **Kontrolcü (zorunlu)** | Claude Opus 5.5 (ayrı alt ajan) | Kod incelemesi; ara rapora ve plana uygunluk; kaynağın söylediğinden fazlasını söyleme denetimi |
+| IDE yardımcısı | GitHub Copilot (VS Code) | Kullanıcı kod yazarken satır içi öneri |
+| İkinci görüş / demo arayüzü | Antigravity | Farklı model ailesinden bağımsız bakış; demo arayüz taslağı |
+| Danışma masası | DeepSeek (VS Code içi web sohbet, kullanıcı elle kullanır) | Kullanıcının elle sorduğu ikinci görüş, Türkçe metin denemesi |
+| Saha (ürünün parçası, çalışan değil) | Ollama: qwen2.5:7b, llama3.1:8b, llama3.2:3b | Aşama 2 diyalog modeli (qwen), D7 modelden bağımsızlık (llama3.1), duman testi (llama3.2) |
+
+## Kurallar
+
+1. Hiçbir iş **Tester** geçmeden ve **Kontrolcü** onaylamadan teslim edilmez.
+2. İşi yazan, kendi işini kontrol edemez; kontrolcü yazandan ayrı bir ajandır.
+3. Akış: CEO görev verir → geliştirici yazar → Tester test eder (başarısızsa geri) → Kontrolcü inceler → CEO birleştirir → kullanıcıya sunulur.
+4. Ollama modelleri kod yazmaz, kontrol yapmaz; yalnızca ürünün içinde ve test hedefi olarak kullanılır.
+5. Bulgu ara rapor veya TÜBİTAK başvurusundaki plan varsayımlarıyla çelişirse belge değiştirilmez; önce kullanıcıya sorulur.
+6. Hesaplanan astronomik değerler (gezegen konumu, ev, açı) bağımsız bir kaynakla doğrulanmadan "doğru" sayılmaz.
+7. Uydurma künye, uydurma sonuç, test edilmemiş "çalışıyor" iddiası yasaktır. Sonuçlar olduğu gibi raporlanır.

@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "yulapersona"
+version = "0.1.0"
+description = "Doğum verisinden sembolik şema (Swiss Ephemeris, Moshier) ve LLM ölçer prototipi (YYI-1046)"
+readme = "README.md"
+license = "AGPL-3.0-or-later"
+authors = [
+    { name = "Şiray Sanem Bozdoğan" },
+    { name = "Duha Beyza Güngör" },
+]
+requires-python = ">=3.11"
+dependencies = ["pyswisseph>=2.10", "pydantic>=2", "tzdata"]
+
+[project.optional-dependencies]
+test = ["pytest", "skyfield"]
+
+[tool.setuptools]
+packages = ["harita", "olcer"]
+
+[tool.setuptools.package-data]
+olcer = ["fiyatlar.json", "ayarlar.json"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
