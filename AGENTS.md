@@ -56,6 +56,6 @@ Claude Pro kotası dardır. Pahalı modelin kotası karar için harcanır, hacim
    - Ollama: kod yazmaz, ürünün parçasıdır.
 3. **Kota biterse iş durmaz:** kodlama Copilot'a, inceleme `agy`'ye kayar; zor karar CEO penceresi yenilenene kadar bekler. Kota bitti diye Tester ve Kontrolcü adımı atlanmaz.
 4. **Ajan raporu bir iddiadır.** CEO "bitti" demeden önce diff'e, test çıktısına ya da örneğe bakar.
-5. **Paralel ajanlar aynı dosyaya yazmaz.** Her ajan kendi dosya kümesinde çalışır, çakışma varsa sırayla.
+5. **Paralel ajanlar aynı dosyaya yazmaz.** Her ajan kendi dosya kümesinde çalışır, çakışma varsa sırayla. Aynı anda yalnız bir Claude Code oturumu (pencere) repoya yazar ve commit atar; ikinci pencere açılacaksa ya salt okunur çalışır ya da ilki kapanır. (Neden: 2026-12-06'da iki pencere kart dosyalarını eşzamanlı değiştirdi; inceleme sırasında testler kararsızlaştı.)
 6. **Uzun brief dosyaya yazılır,** istem dosyayı gösterir. Konuşma kısa tutulur; uzun oturum her turda kota yer.
 7. **Çözülen her hata** `DERSLER.md`'ye bir satır olarak eklenir (varsa); aynı hata ikinci kez yapılmaz.

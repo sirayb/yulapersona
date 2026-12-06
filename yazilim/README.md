@@ -159,13 +159,15 @@ Astrolojinin doğruluğu iddia edilmez; harita yalnız yapılandırılmış kiş
   `kart/sema.py` içinde sabittir.
 - **Üretim** (`kart_uret`): JSON ayrıştır → şema doğrula → denetle; hata varsa hatalar geri
   beslenerek en fazla `deneme` (vars. 2) kez yeniden istenir. Sağlayıcılar: `OllamaSaglayici`
-  (`/api/chat`, `format` = kart JSON şeması, `num_ctx` 8192) ve `AnthropicSaglayici` (ham HTTP,
+  (`/api/chat`, `format` = kart JSON şeması, `num_ctx` 16384, `num_predict` 4096) ve `AnthropicSaglayici` (ham HTTP,
   `ANTHROPIC_API_KEY` ortamdan). Her çağrı ölçere `amac=kart_uretimi` ile yazılır. Sonuç
   meta: model, istem sürümü + hash, girdi hash, deneme sayısı ve hataları, süre, zaman.
   Yeniden denemede geçmiş birikmez: her çağrıya yalnız sistem + ilk istem + SON yanıt + düzeltme
   istemi gider. Yanıt çıktı sınırında kesilirse (Ollama `done_reason=length`, Anthropic
-  `max_tokens`) JSON ayrıştırılmaz, "kesildi" deneme hatası sayılıp yeniden denenir; Ollama'da istem
-  tahmini (karakter/3) `num_ctx`'in %90'ını aşarsa çağrı yapılmadan hata verilir. Ağ/HTTP/zaman aşımı
+  `max_tokens`) JSON ayrıştırılmaz, "kesildi" deneme hatası sayılıp yeniden denenir; Ollama'da `num_ctx`
+  girdi+çıktı toplamıdır: tahmini girdi (karakter/3) + çıktı payı (`CIKTI_PAYI`, 4096 token) `num_ctx`'i
+  aşarsa çağrı yapılmadan hata verilir (çözüm: `uret --num-ctx` artırmak); çıktı `num_predict` ile
+  aynı payla sınırlanır, pay dolarsa `done_reason=length` olur. Ağ/HTTP/zaman aşımı
   hataları `SaglayiciHatasi` olur (mesajda anahtar ya da başlık yok; Anthropic gövdesinden yalnız
   `error.type`/`error.message`); CLI bunları Türkçe hata + çıkış kodu 2 ile bildirir.
   Kart bir kez üretilir: `kart_kaydet` var olan `<karakter-id>.json` dosyasını ezmez

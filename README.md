@@ -34,8 +34,9 @@ Ayrıntılı kullanım, kararlar ve ölçülen hassasiyet: [yazilim/README.md](y
 ## Yapay zekâ kullanımı
 
 Kodun bir kısmı yapay zekâ araçlarıyla (Claude Code; Claude Opus ve Sonnet modelleri) yazılmış ve
-hata ayıklanmıştır. YZ katkısı olan commit'ler `Co-Authored-By: Claude ...` satırı taşır. Kod ekip
-tarafından gözden geçirilir ve otomatik testlerle sınanır. Çalışma düzeni: [AGENTS.md](AGENTS.md);
+hata ayıklanmıştır. YZ katkısı olan commit'ler `Co-Authored-By: Claude ...` satırı taşır. Her
+değişiklik Tester (Sonnet) ve Kontrolcü (Opus) ajanlarından ve otomatik testlerden geçer; son onayı
+ekip verir. Çalışma düzeni: [AGENTS.md](AGENTS.md);
 üçüncü taraf bileşenler ve ayrıntı: [NOTICE.md](NOTICE.md).
 
 ## Lisans

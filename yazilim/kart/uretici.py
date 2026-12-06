@@ -119,8 +119,10 @@ class KesildiHatasi(SaglayiciHatasi):
         self.yanit = yanit
 
 
-# Bağlam uyarısı: karakter/3 ≈ token (Türkçe için kaba ve ihtiyatlı); pencerenin %90'ı eşik.
-BAGLAM_ESIGI = 0.9
+# Bağlam kontrolü: karakter/3 ≈ token (Türkçe için kaba ve ihtiyatlı). Ollama'da num_ctx girdi+çıktı
+# toplamıdır; gerçek kart çıktısı ~3.300 token olduğundan çıktıya 4096 token pay ayrılır:
+# tahmini girdi + CIKTI_PAYI > num_ctx ise çağrı yapılmaz. Aynı değer Ollama'ya num_predict olarak gider.
+CIKTI_PAYI = 4096
 KARAKTER_BASINA_TOKEN = 3
 
 
@@ -209,7 +211,7 @@ class OllamaSaglayici:
 
     model: str
     url: str = "http://localhost:11434"
-    num_ctx: int = 8192
+    num_ctx: int = 16384  # girdi + çıktı toplamı (qwen2.5:7b 32K destekler)
     zaman_asimi: float = 1800
     sema_ile: bool = True  # False: format="json"
     db: Path | str | None = None
@@ -221,14 +223,14 @@ class OllamaSaglayici:
             "messages": [{"role": "system", "content": sistem}, *mesajlar],
             "stream": False,
             "format": KarakterKarti.model_json_schema() if self.sema_ile else "json",
-            "options": {"num_ctx": self.num_ctx},
+            "options": {"num_ctx": self.num_ctx, "num_predict": CIKTI_PAYI},
         }
         tahmin = tahmini_token(sistem, mesajlar)
-        if tahmin > BAGLAM_ESIGI * self.num_ctx:
+        if tahmin + CIKTI_PAYI > self.num_ctx:
             raise SaglayiciHatasi(
-                f"İstem yaklaşık {tahmin} token (karakter/{KARAKTER_BASINA_TOKEN}); num_ctx="
-                f"{self.num_ctx} penceresinin %{int(BAGLAM_ESIGI * 100)}'ini aşıyor, model istemin "
-                "başını düşürebilir. --num-ctx değerini artırın.")
+                f"Tahmini girdi {tahmin} token (karakter/{KARAKTER_BASINA_TOKEN}) + çıktı payı "
+                f"{CIKTI_PAYI} token = {tahmin + CIKTI_PAYI}, num_ctx={self.num_ctx} penceresini aşıyor; "
+                "yanıt kesilebilir. --num-ctx değerini artırın.")
         istek = urllib.request.Request(
             self.url.rstrip("/") + "/api/chat",
             data=json.dumps(govde).encode("utf-8"),

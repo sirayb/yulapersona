@@ -67,7 +67,8 @@ def build_parser() -> argparse.ArgumentParser:
     u.add_argument("--deney-id", default=None)
     u.add_argument("--deneme", type=int, default=2, help="hata halinde en fazla yeniden deneme")
     u.add_argument("--klasor", default=None, help="çıktı klasörü (vars. yazilim/veri/kartlar)")
-    u.add_argument("--num-ctx", type=int, default=8192, help="Ollama bağlam penceresi")
+    u.add_argument("--num-ctx", type=int, default=16384,
+                   help="Ollama bağlam penceresi, girdi+çıktı toplamı (yalnız ollama için anlamlı)")
     u.add_argument("--effort", default=None, help="Anthropic output_config.effort")
     u.add_argument("--uzerine-yaz", action="store_true",
                    help="aynı karakter-id'li kart dosyası varsa ez (vars. hata; kart bir kez üretilir)")

@@ -223,7 +223,8 @@ def test_ollama_istek_ve_kayit(monkeypatch, girdi, _gecici_db):
     istek = yakala[0]
     assert istek.full_url == "http://localhost:11434/api/chat"
     govde = json.loads(istek.data)
-    assert govde["stream"] is False and govde["options"]["num_ctx"] == 8192
+    assert govde["stream"] is False and govde["options"]["num_ctx"] == 16384
+    assert govde["options"]["num_predict"] == ur.CIKTI_PAYI == 4096
     assert govde["format"] == KarakterKarti.model_json_schema()
     assert govde["messages"][0] == {"role": "system", "content": ur.sistem_istemi()}
     r = satirlar(_gecici_db)[0]
@@ -266,6 +267,18 @@ def test_cli_denetle(tmp_path, girdi, capsys):
     ciplak.write_text(json.dumps(ornek_kart_verisi(girdi), ensure_ascii=False), encoding="utf-8")
     assert kart_main(["denetle", str(ciplak)]) == 3  # girdisiz: anlamsal denetim yapılmadı
     assert "girdi yok" in capsys.readouterr().err
+
+
+def test_cli_num_ctx(monkeypatch, tmp_path, girdi):
+    yanit = {"model": "m", "message": {"content": json.dumps(ornek_kart_verisi(girdi))},
+             "done": True, "prompt_eval_count": 1, "eval_count": 1}
+    for arg, beklenen in ((["--num-ctx", "24576"], 24576), ([], 16384)):
+        yakala = []
+        _sahte_urlopen(monkeypatch, yanit, yakala)
+        kod = kart_main(["uret", *DOGUM_ARGS, "--saglayici", "ollama", "--model", "m",
+                         "--karakter-id", f"nc{beklenen}", "--klasor", str(tmp_path), *arg])
+        assert kod == 0
+        assert json.loads(yakala[0].data)["options"]["num_ctx"] == beklenen
 
 
 def test_cli_uret_sahte_ollama(monkeypatch, tmp_path, girdi, capsys):
@@ -341,11 +354,34 @@ def test_anthropic_max_tokens_kesildi(monkeypatch):
     assert e.value.yanit == '{"a"'
 
 
+def test_ollama_varsayilan_num_ctx():
+    assert OllamaSaglayici("m").num_ctx == 16384
+
+
+def test_ollama_baglam_siniri_tam_sinirda_gecer_bir_fazlasi_hata(monkeypatch):
+    sag = OllamaSaglayici("m", num_ctx=8192)
+    sinir = 8192 - ur.CIKTI_PAYI  # izin verilen en çok tahmini girdi tokenı
+    # sistem "" ; tahmin = karakter // 3
+    tam = "a" * (sinir * 3)
+    fazla = "a" * (sinir * 3 + 3)  # tahmin = sinir + 1
+    assert ur.tahmini_token("", [{"content": tam}]) == sinir
+    assert ur.tahmini_token("", [{"content": fazla}]) == sinir + 1
+    monkeypatch.setattr(ur.urllib.request, "urlopen", lambda *a, **k: (_ for _ in ()).throw(
+        urllib.error.URLError("x")))
+    with pytest.raises(SaglayiciHatasi, match="bağlantı"):  # sınırda geçer, ağa çıkılır
+        sag.uret("", [{"role": "user", "content": tam}])
+    monkeypatch.setattr(ur.urllib.request, "urlopen", lambda *a, **k: pytest.fail("ağa çıkıldı"))
+    with pytest.raises(SaglayiciHatasi, match="--num-ctx") as e:
+        sag.uret("", [{"role": "user", "content": fazla}])
+    assert str(sinir + 1) in str(e.value) and str(ur.CIKTI_PAYI) in str(e.value) \
+        and "8192" in str(e.value)
+
+
 def test_ollama_baglam_esigi_uyarisi(monkeypatch):
     monkeypatch.setattr(ur.urllib.request, "urlopen", lambda *a, **k: pytest.fail("ağa çıkıldı"))
-    buyuk = "a" * 30000  # ~10000 token > 0.9 * 8192
+    buyuk = "a" * 30000  # ~10000 token + 4096 > 8192
     with pytest.raises(SaglayiciHatasi, match="num_ctx"):
-        OllamaSaglayici("m").uret("s", [{"role": "user", "content": buyuk}])
+        OllamaSaglayici("m", num_ctx=8192).uret("s", [{"role": "user", "content": buyuk}])
     # eşik altı: ağa çıkılır
     monkeypatch.setattr(ur.urllib.request, "urlopen", lambda *a, **k: (_ for _ in ()).throw(
         urllib.error.URLError("x")))
@@ -357,7 +393,7 @@ def test_tipik_yeniden_deneme_istemi_varsayilan_num_ctx_icinde(girdi):
     mesajlar = [{"role": "user", "content": ur.kullanici_istemi(girdi)},
                 {"role": "assistant", "content": json.dumps(ornek_kart_verisi(girdi))},
                 {"role": "user", "content": ur.duzeltme_istemi(["x"] * 5)}]
-    assert ur.tahmini_token(ur.sistem_istemi(), mesajlar) < ur.BAGLAM_ESIGI * 8192
+    assert ur.tahmini_token(ur.sistem_istemi(), mesajlar) + ur.CIKTI_PAYI <= OllamaSaglayici("m").num_ctx
 
 
 @pytest.mark.parametrize("istisna", [
