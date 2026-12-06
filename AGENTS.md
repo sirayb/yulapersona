@@ -24,7 +24,7 @@ Ayrıntı: `../teamse yüklenenler/YYI-1046_O4_AraRapor.pdf` (tez klasöründe, 
 |---|---|---|
 | Yönetim kurulu | Şiray (kullanıcı) | Son onay, danışmanla iletişim, kapsam kararları |
 | CEO | Claude Opus 5.5 (Claude Code ana oturumu) | Planlama, iş dağıtımı, birleştirme, kullanıcıya rapor |
-| Baş geliştirici | Claude Opus 5.5 (alt ajan; Fable 5.2 istendi ama bu hesapta çağrılar Opus 5.5'e gidiyor, ölçer kayıtlarıyla doğrulandı) | Kodlama görevleri |
+| Baş geliştirici | Claude Sonnet 5.5 (alt ajan). Çok dosyalı zor işte ya da Sonnet iki denemede başaramazsa Claude Opus 5.5 (Kota ve yönlendirme, madde 2). Fable 5.2 istendi ama bu hesapta çağrılar Opus 5.5'e gidiyor, ölçer kayıtlarıyla doğrulandı | Kodlama görevleri |
 | **Tester (zorunlu)** | Claude Sonnet 5.5 (alt ajan) | Test yazar ve çalıştırır; hesapları bağımsız kaynakla karşılaştırır |
 | **Kontrolcü (zorunlu)** | Claude Opus 5.5 (ayrı alt ajan) | Kod incelemesi; ara rapora ve plana uygunluk; kaynağın söylediğinden fazlasını söyleme denetimi |
 | İkinci geliştirici | GitHub Copilot CLI (`copilot -p`, Auto model) + VS Code satır içi öneri | Sınırlı, iyi tanımlı düzeltmeler; kullanıcı kod yazarken öneri |
@@ -41,3 +41,21 @@ Ayrıntı: `../teamse yüklenenler/YYI-1046_O4_AraRapor.pdf` (tez klasöründe, 
 5. Bulgu ara rapor veya TÜBİTAK başvurusundaki plan varsayımlarıyla çelişirse belge değiştirilmez; önce kullanıcıya sorulur.
 6. Hesaplanan astronomik değerler (gezegen konumu, ev, açı) bağımsız bir kaynakla doğrulanmadan "doğru" sayılmaz.
 7. Uydurma künye, uydurma sonuç, test edilmemiş "çalışıyor" iddiası yasaktır. Sonuçlar olduğu gibi raporlanır.
+
+## Kota ve yönlendirme
+
+Claude Pro kotası dardır. Pahalı modelin kotası karar için harcanır, hacim için değil.
+
+1. **Her alt ajan çağrısında `model:` açıkça yazılır.** Yazılmazsa ana oturumun (Opus) modeline düşer ve kota sessizce erir. Bu hesapta Fable çağrıları da Opus 5.5'e gider; Fable istenmez.
+2. **Zorluğa göre, en ucuz yeterli katman:**
+   - Opus: CEO planı, Kontrolcü, çok dosyalı zor hata, mimari karar.
+   - Sonnet: rutin kodlama, test yazma ve çalıştırma, dar kapsamlı düzenleme. Sonnet iki denemede başaramazsa Opus'a çıkılır, baştan Opus'la başlanmaz.
+   - Copilot CLI / VS Code önerisi: küçük, iyi tanımlı düzeltme.
+   - `agy` (Antigravity): ikinci kontrol, salt okunur inceleme, bağımsız görüş.
+   - DeepSeek: yalnız Türkçe diyalog danışması (kural 4).
+   - Ollama: kod yazmaz, ürünün parçasıdır.
+3. **Kota biterse iş durmaz:** kodlama Copilot'a, inceleme `agy`'ye kayar; zor karar CEO penceresi yenilenene kadar bekler. Kota bitti diye Tester ve Kontrolcü adımı atlanmaz.
+4. **Ajan raporu bir iddiadır.** CEO "bitti" demeden önce diff'e, test çıktısına ya da örneğe bakar.
+5. **Paralel ajanlar aynı dosyaya yazmaz.** Her ajan kendi dosya kümesinde çalışır, çakışma varsa sırayla.
+6. **Uzun brief dosyaya yazılır,** istem dosyayı gösterir. Konuşma kısa tutulur; uzun oturum her turda kota yer.
+7. **Çözülen her hata** `DERSLER.md`'ye bir satır olarak eklenir (varsa); aynı hata ikinci kez yapılmaz.

@@ -19,7 +19,7 @@ dependencies = ["pyswisseph>=2.10", "pydantic>=2", "tzdata"]
 test = ["pytest", "skyfield"]
 
 [tool.setuptools]
-packages = ["harita", "olcer"]
+packages = ["harita", "olcer", "kart"]
 
 [tool.setuptools.package-data]
 olcer = ["fiyatlar.json", "ayarlar.json"]

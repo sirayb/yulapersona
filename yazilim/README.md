@@ -1,12 +1,13 @@
 # yulapersona — doğum haritası, transit ve LLM ölçer prototipi (YYI-1046)
 
 Swiss Ephemeris (pyswisseph, Moshier modu) ile doğum haritası (gezegenler, evler, majör açılar)
-ve transit / günlük gökyüzü takvimi hesaplar. Yalnızca astronomik hesap yapılır; kişilik/PAD
-eşlemesi bu pakette yoktur.
+ve transit / günlük gökyüzü takvimi hesaplar. `harita` paketi yalnızca astronomik hesap yapar;
+kişilik/PAD eşlemesi orada yoktur. `kart` paketi (aşağıda) bu haritadan LLM için sabit karakter kartı
+üretir ve denetler; `olcer` her LLM çağrısının kullanımını ve harcamasını kaydeder.
 
 ## Kurulum
 
-Python ≥ 3.11 (geliştirme: 3.14). Paket adı `yulapersona`; `harita` ve `olcer` paketlerini kurar
+Python ≥ 3.11 (geliştirme: 3.14). Paket adı `yulapersona`; `harita`, `olcer` ve `kart` paketlerini kurar
 (`olcer/fiyatlar.json` ve `olcer/ayarlar.json` paket verisi olarak dahildir).
 
 ```powershell
@@ -128,6 +129,70 @@ ajan) token türü başına USD ile verir. `gelistirme_claude_code` satırları 
 gösterilir ve "gerçek harcama" bütçesine katılmaz. Bu tutar fatura değil, aynı token'ların API fiyatıyla
 karşılığıdır. Aylık bütçe oranı `%80` eşiğini aşınca `UYARI` basılır
 (kur yoksa oran hesaplanamaz).
+
+## Kart (Aşama 1) — sabit karakter kartı
+
+`kart` paketi, karakter başına bir kez üretilen ve sonra değişmeyen karakter kartının şemasını
+(`kart/sema.py`, `KarakterKarti`, `SEMA_SURUMU`) ve üreticisini (`kart/uretici.py`) içerir.
+Astrolojinin doğruluğu iddia edilmez; harita yalnız yapılandırılmış kişilik dili olarak kullanılır.
+
+- **Girdi yalıtımı** (`kart/girdi.py`): LLM yalnız `KartGirdisi` görür: kodla türetilmiş harita özeti
+  (cisim başına Türkçe ad, burç, burç içi tam derece (aşağı yuvarlanır), ev, retro; yükselen ve MC
+  burcu + tam derece; ev sistemi; açılar: tür + 1 ondalık orb), meslek, cinsiyet (opsiyonel) ve yaş.
+  Doğum tarihi/saati, saat dilimi, enlem/boylam, yer adı, UTC/JD, ondalıklı boylamlar ve hızlar
+  girdide yoktur (testle sınanır). Her öğenin kararlı kimliği vardır (`gezegen:Ay`,
+  `aci:Güneş-Ay-kare`, `yukselen`, `mc`); kurallar `dayanak` ile bunlara atıf yapar.
+  **Sınırlılık:** burç + tam derece bileşiminden doğum tarihi (ve Ay/yükselenden saat) kabaca geri
+  çıkarılabilir; bu, planın "LLM haritayı görür" kararının doğal sonucudur.
+- **Kart alanları:** `kimlik_ozeti` (1–3 cümle), `motivasyonlar` (2–5) ve `duruslar` (3–6) — her
+  madde `dayanak`lı; `tepki_kurallari` (8–15; `kosul` "Eğer…", `tepki` "O zaman…", `dayanak`);
+  `uslup` (ton, cümle yapısı, hitap, sık ifadeler, kaçındıkları); `konusma_ornekleri` (4–8);
+  `hayat_zaman_cizelgesi` (3–10, yaş + olay). Duygu (PAD) kartta yoktur; günlük durumdadır.
+- **Denetim** (`denetle(kart, girdi)`): dayanak kimlikleri girdide var mı; çizelge yaşları
+  0..yaş ve artan (eşit yaş serbest); kosul/tepki ön ekleri; kopya koşul (normalize + benzerlik
+  ≥ 0.9); kimlik özeti cümle sayısı; `dayanak` listeleri dışındaki tüm serbest metin alanlarında
+  (kimlik özeti, motivasyon, duruş, tepki kuralı, üslup, konuşma örneği, çizelge olayı) astroloji
+  terimi yok (sabit, testli terim listesine göre; liste dışı bir söyleyiş yakalanmayabilir) ve
+  metin yalnız boşluktan oluşmaz; hata mesajı alan yolunu gösterir (ör. `duruslar[0].metin`). Burç adları
+  gündelik kelime olduğundan (terazi, balık, yay…) tek başına değil, yalnız astrolojik bağlamda
+  yakalanır (çekimli biçimler dahil: "Akrep burcunda", "doğum haritamda", "kavuşumu"); liste
+  `kart/sema.py` içinde sabittir.
+- **Üretim** (`kart_uret`): JSON ayrıştır → şema doğrula → denetle; hata varsa hatalar geri
+  beslenerek en fazla `deneme` (vars. 2) kez yeniden istenir. Sağlayıcılar: `OllamaSaglayici`
+  (`/api/chat`, `format` = kart JSON şeması, `num_ctx` 8192) ve `AnthropicSaglayici` (ham HTTP,
+  `ANTHROPIC_API_KEY` ortamdan). Her çağrı ölçere `amac=kart_uretimi` ile yazılır. Sonuç
+  meta: model, istem sürümü + hash, girdi hash, deneme sayısı ve hataları, süre, zaman.
+  Yeniden denemede geçmiş birikmez: her çağrıya yalnız sistem + ilk istem + SON yanıt + düzeltme
+  istemi gider. Yanıt çıktı sınırında kesilirse (Ollama `done_reason=length`, Anthropic
+  `max_tokens`) JSON ayrıştırılmaz, "kesildi" deneme hatası sayılıp yeniden denenir; Ollama'da istem
+  tahmini (karakter/3) `num_ctx`'in %90'ını aşarsa çağrı yapılmadan hata verilir. Ağ/HTTP/zaman aşımı
+  hataları `SaglayiciHatasi` olur (mesajda anahtar ya da başlık yok; Anthropic gövdesinden yalnız
+  `error.type`/`error.message`); CLI bunları Türkçe hata + çıkış kodu 2 ile bildirir.
+  Kart bir kez üretilir: `kart_kaydet` var olan `<karakter-id>.json` dosyasını ezmez
+  (`FileExistsError`; CLI `uret` LLM çağrısından önce kontrol eder, ezmek için `--uzerine-yaz`).
+  Başarısız üretim (denemeler bitti, hata var) kart değildir: `<karakter-id>.basarisiz.json`
+  olarak kaydedilir (hatalar + son ham yanıt; yeniden denemede yenilenir, başarılı kartı ezmez);
+  başarılı kart `<karakter-id>.json`. Ollama HTTP hatasında yanıt gövdesinden yalnız `error`
+  alanı mesaja eklenir; ölçerin yanıt ayrıştırması patlarsa `SaglayiciHatasi` olur (CLI'de
+  traceback yok). `.basarisiz` ile biten `karakter_id` reddedilir (deneme kaydıyla dosya adı
+  çakışması; CLI çıkış 2). Ölçer veritabanına yazılamazsa mesaj "ölçer kaydı yazılamadı" olur.
+- **Astroloji terim denetimi** (ek): yalın "burç" ve her çekimi (burcu, burcuna, "Ay burcu"…),
+  "gezegen" (+ çekimleri), "zodiak/zodyak", "yıldız haritası" her bağlamda yakalanır; tipografik
+  kesme işaretleri (’ ‘ ʼ ´ `) önce düz `'` yapılır. Dar istisnalar: "kale/sur/hisar/kule burcu",
+  "burç duvarı/kulesi", "burcu burcu" (koku deyimi), "burçak". Bilinen yanlış alarm: özel ad
+  "Burcu", "dünya gezegeni" gibi gündelik kullanım da yakalanır (kart metni bilerek astrolojisiz).
+- **Henüz yok / sonraki adım:** (1) olumsuz özelliklerin kartta silinmediğini denetleyen kontrol
+  listesi; (2) haritadan gelen yapılandırılmış bilginin karta doğrudan taşınması, LLM'in
+  yeniden yazmasına bırakılmadan (plan: TÜBİTAK Yöntem a).
+
+```powershell
+# LLM'e gidecek girdiyi (ve --istem ile tam istemi) göster; çağrı yok
+.venv\Scripts\python -m kart girdi --tarih 1990-05-17 --saat 14:30 --tz Europe/Istanbul --enlem 41.02 --boylam 40.52 --meslek eczacı --cinsiyet kadın --yas 34
+# Üret ve yazilim/veri/kartlar/<karakter-id>.json olarak kaydet (git dışı)
+.venv\Scripts\python -m kart uret ... --saglayici ollama --model qwen2.5:7b --karakter-id k1
+# Kaydedilmiş kartı denetle
+.venv\Scripts\python -m kart denetle veri\kartlar\k1.json
+```
 
 ## Test
 
