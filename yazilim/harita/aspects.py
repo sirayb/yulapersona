@@ -16,6 +16,12 @@ ASPECT_ANGLES: dict[str, float] = {
     "opposition": 180.0,
 }
 
+# Genişletilmiş açı kümesi (harita.extended / harita_karti): + 150° görmeyen (quincunx).
+# Varsayılan ASPECT_ANGLES değişmez; bu sözlük yalnız açıkça verilirse kullanılır.
+EXTENDED_ASPECT_ANGLES: Mapping[str, float] = MappingProxyType(
+    {**ASPECT_ANGLES, "quincunx": 150.0}
+)
+
 # Natal–natal varsayılan orblar (derece); salt okunur. Çağıran farklı sözlük verebilir.
 NATAL_ORBS: Mapping[str, float] = MappingProxyType(
     {
@@ -76,14 +82,16 @@ def find_aspect(
     p2: PlanetPosition,
     orbs: Mapping[str, float],
     speed2_override: float | None = None,
+    angles: Mapping[str, float] = ASPECT_ANGLES,
 ) -> Aspect | None:
     """p1 ile p2 arasında orb içindeki en dar majör açıyı döndürür (yoksa None).
 
     speed2_override: natal noktalar sabit kabul edilecekse 0.0 verilir (transit→natal).
+    angles: denenecek açı türleri (vars. majör beşli; 150° için EXTENDED_ASPECT_ANGLES).
     """
     dist = angular_distance(p1.longitude, p2.longitude)
     best: Aspect | None = None
-    for kind, exact in ASPECT_ANGLES.items():
+    for kind, exact in angles.items():
         orb_limit = orbs.get(kind)
         if orb_limit is None:
             continue
@@ -103,13 +111,15 @@ def find_aspect(
 
 
 def natal_aspects(
-    planets: Sequence[PlanetPosition], orbs: Mapping[str, float] = NATAL_ORBS
+    planets: Sequence[PlanetPosition],
+    orbs: Mapping[str, float] = NATAL_ORBS,
+    angles: Mapping[str, float] = ASPECT_ANGLES,
 ) -> list[Aspect]:
     """Natal–natal açılar (her çift bir kez)."""
     out: list[Aspect] = []
     for i, p1 in enumerate(planets):
         for p2 in planets[i + 1 :]:
-            asp = find_aspect(p1, p2, orbs)
+            asp = find_aspect(p1, p2, orbs, angles=angles)
             if asp is not None:
                 out.append(asp)
     return out

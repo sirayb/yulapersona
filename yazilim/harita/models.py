@@ -8,7 +8,9 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, Field, field_validator
 
-AspectType = Literal["conjunction", "sextile", "square", "trine", "opposition"]
+# "quincunx" (150°) yalnız harita.extended / harita_karti tarafından üretilir; varsayılan
+# ASPECT_ANGLES onu içermez, natal_chart / transit / kart davranışı değişmez.
+AspectType = Literal["conjunction", "sextile", "square", "trine", "quincunx", "opposition"]
 AspectPhase = Literal["applying", "separating", "exact"]
 
 
@@ -77,7 +79,7 @@ class Aspect(BaseModel):
     body1: str
     body2: str
     type: AspectType
-    exact_angle: float = Field(description="Tam açı: 0/60/90/120/180")
+    exact_angle: float = Field(description="Tam açı: 0/60/90/120/180 (genişletilmiş: 150)")
     actual_angle: float = Field(ge=0.0, le=180.0, description="Gerçek açısal mesafe")
     orb: float = Field(ge=0.0, description="|gerçek − tam|")
     phase: AspectPhase | None = Field(

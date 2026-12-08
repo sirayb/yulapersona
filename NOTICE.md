@@ -13,6 +13,7 @@ RTEÜ Bilgisayar Mühendisliği, bitirme tezi YYI-1046.
 | Bileşen | Lisans | Not |
 |---|---|---|
 | Swiss Ephemeris (© Astrodienst AG), pyswisseph üzerinden | AGPL-3.0 (çift lisanslı; ücretli Professional License de mevcut) | Bu proje AGPL seçeneğini kullanır; bu nedenle kod AGPL ile yayımlanır. https://www.astro.com/swisseph/swephinfo_e.htm |
+| Swiss Ephemeris asteroit dosyası `seas_18.se1` (© Astrodienst AG) | Swiss Ephemeris ile aynı çift lisans (AGPL-3.0 / Professional) | İsteğe bağlı (Kiron, Ceres, Pallas, Juno, Vesta için); repoya konmaz, kullanıcı indirir. https://github.com/aloistr/swisseph |
 | pyswisseph | AGPL-3.0 | https://github.com/astrorigin/pyswisseph |
 | Pydantic | MIT | |
 | FastAPI | MIT | |

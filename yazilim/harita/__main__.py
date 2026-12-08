@@ -20,8 +20,29 @@ def _date(s: str) -> dt.date:
     return dt.date.fromisoformat(s)
 
 
+def parse_time(s: str) -> dt.time:
+    """ISO saat; '24:00' reddedilir.
+
+    Python 3.14 `time.fromisoformat('24:00')` sessizce 00:00 döndürür; doğum saati için bu,
+    tarihi bir gün kaydırmadan gece yarısına düşürür ve yanlış harita verir.
+    """
+    s = s.strip()
+    # 'T24:00' (ISO zaman öneki) ve baştaki boşluklar da yakalansın.
+    if s.lstrip("Tt ").startswith("24"):
+        raise ValueError(
+            f"saat {s!r} geçersiz: 24:00 kabul edilmez; gece yarısı için ertesi günün 00:00'ını verin"
+        )
+    try:
+        return dt.time.fromisoformat(s)
+    except ValueError as exc:
+        raise ValueError(f"saat {s!r} geçersiz (SS:DD bekleniyor)") from exc
+
+
 def _time(s: str) -> dt.time:
-    return dt.time.fromisoformat(s)
+    try:
+        return parse_time(s)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
 
 
 def _tz_name(s: str) -> str:

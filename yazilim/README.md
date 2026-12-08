@@ -50,7 +50,8 @@ Diğer seçenekler: `--yer`, `--fold 0|1`, `--transit-saat`, `--transit-tz`.
 
 ## Kararlar
 
-- **Efemeris:** `FLG_MOSEPH | FLG_SPEED`; ek `.se1` dosyası gerekmez. Bu yüzden Chiron vb. yoktur.
+- **Efemeris:** `FLG_MOSEPH | FLG_SPEED`; ek `.se1` dosyası gerekmez. Temel haritada (`natal_chart`,
+  transit, `kart`) Chiron vb. yoktur; ek cisimler yalnız `harita.extended` / `harita_karti` içindedir.
   Cisimler: Güneş, Ay, Merkür…Plüton, True Node. Zodyak tropikal, konumlar yer merkezli görünür konum.
 - **Zaman:** yerel saat `zoneinfo` ile UTC'ye çevrilir, `swe.julday(..., GREG_CAL)` ile JD(UT).
   DST ileri alma boşluğundaki (var olmayan) saat → `LocalTimeError`. Geri almada iki kez yaşanan
@@ -206,6 +207,89 @@ Astrolojinin doğruluğu iddia edilmez; harita yalnız yapılandırılmış kiş
 # Kaydedilmiş kartı denetle
 .venv\Scripts\python -m kart denetle veri\kartlar\k1.json
 ```
+
+## Harita kartı (`harita_karti`) — doğrudan doğum haritası
+
+LLM yorumu içermeyen, doğrudan hesaplanmış harita kartı. `kart` paketinden bağımsızdır, onu değiştirmez.
+Kart dört biçimde yazılır: **JSON** (asıl kayıt, tüm sayılar), **HTML** (tek dosya, gömülü SVG çark +
+tablolar + açı ızgarası, açık/koyu tema, bağımlılıksız), **MD** (tablolu metin) ve **.txt** (LLM için
+sıkı düz metin; sabit sıralı, aynı kart = bayt bayt aynı metin, istem önbelleği için). Aynı girdi her
+zaman aynı dosyaları üretir.
+
+İçerik: Güneş…Plüton, Kiron, Lilith (ortalama apoje), Juno, Ceres, Vesta, Pallas, Kuzey/Güney Düğüm,
+Şans Noktası (geleneksel: gündüz ASC+Ay−Güneş, gece ASC+Güneş−Ay; gündüz = Güneş'in gerçek
+yükseltisi > 0, `swe.azalt`; kutup gecesi/gece yarısı güneşi doğru sınıflanır), Vertex, ASC, MC;
+her biri için burç/derece, mutlak boylam, ev, R (geri), S (durağan), hız, deklinasyon, sınır dışı (OOB:
+|dekl.| > gerçek eğiklik), dekan, onur (yönetici/yücelme/zarar/düşüş). Ev tablosu (Placidus), ev
+yöneticileri ve bulundukları ev, açılar (0/60/90/120/**150**/180; 150° için orb 3°, diğerleri natal
+orblar; Güney Düğüm açı hesabına girmez), yaklaşan/ayrılan, element/nitelik/yarım küre/çeyrek
+dağılımı, stellium (≥3 gezegen), açı kalıpları (T-kare, büyük üçgen, yod, büyük kare), karşılıklı
+kabul, Ay fazı, kaba Jones harita şekli. Onur/kalıp/şekil gelenek tanımlarıdır; doğruluk iddiası yoktur.
+
+- **Derece yazımı:** mutlak boylam en yakın dakikaya (yarım yukarı) yuvarlanır, burç sonra türetilir
+  (29°59′40″ Koç → 0°00′ Boğa; `metin_burc_tr`). Tablolarda ayrıca saniyeye yuvarlanmış °′″ sütunu var.
+  Hesaplar (element, onur, ev) yuvarlanmamış burçla (`burc`) yapılır; sınırın 30″ yakınında gösterim
+  burcu ile hesap burcu ayrışabilir.
+- **Durağan (S):** |hız| < %10 × cismin ortalama |hızı|. Ortalamalar bu repoda swisseph ile 1950–2050,
+  3 günlük örneklemle ölçüldü (`harita_karti.hesap.MEAN_ABS_SPEED`); %10 evrensel değil, uzlaşım
+  seçimidir. Güneş, Ay, düğümler, Lilith ve türetilmiş noktalar S almaz. R ve S ayrı alanlardır.
+- **Ev sistemi yedeği:** Placidus hesaplanamazsa (kutup) Porphyry kullanılır; `meta.uyarilar`'a açık
+  uyarı yazılır ve HTML'de uyarı kutusu görünür.
+- **Siteyle farklar:** Şans Noktası gündüz/gece ayrımı Güneş yükseltisine göre yapılır; ev konumuna
+  bakan siteler ufuk yakınındaki doğumlarda farklı sonuç verebilir.
+- **Ad:** `--ad` (toplu girdide `ad` sütunu) görünen addır (ör. Şiray); HTML başlığında ve bilgi
+  kutusunda kullanılır. `--dogum-yaz` verilirse bilgi kutusu tarih/saat/tz/yer/koordinatı da gösterir.
+- **Saat:** `24:00` reddedilir (Python 3.14 bunu sessizce 00:00 yapıyordu); gece yarısı için ertesi
+  günün `00:00`'ı verilir.
+
+**Kural: her kart kendi klasöründe.** `--cikti-klasoru X` → `X/<karakter_id>/kart.json`, `kart.html`,
+`kart.md`, `kart.txt` (sabit adlar). `toplu --cikti X` → her satır için `X/<karakter_id>/` ve
+`X/index.html` (klasörlere bağlanır). Aynı karakter_id'nin klasörü varsa üzerine yazma yalnız
+`--uzerine-yaz` ile; yoksa anlaşılır hata verilir (toplu üretim hiçbir dosya yazmadan durur).
+Kartın ekran görüntüleri de aynı klasöre konur (ör. `ekran_tam.png`, `ekran_mobil.png`).
+
+**Gizlilik:** doğum tarihi/saati/yeri kart JSON'una yalnız `--dogum-yaz` ile yazılır; MD ve .txt'ye hiç
+yazılmaz. UTC zamanı ve Jülyen günü kartta tutulmaz. **Ancak kartın konumları doğum anını dolaylı
+olarak açığa çıkarır** (gezegenler → tarih, Ay → saat ±2 dk, ASC/MC/evler → yer). Gerçek bir kişinin
+kartı kişisel veri sayılır ve paylaşılmaz; repoya yalnız kurgusal/sentetik kartlar girer.
+
+**Faz (yaklaşan/ayrılan):** bir ucu ASC, MC, Vertex ya da Şans Noktası olan açılarda yazılmaz. Bu
+noktaların kartta hızı tutulmaz (ASC/MC yaklaşık 4 dakikada 1° döner); faz yalnız öteki ucun hızına
+bakılarak yazılırsa yanıltıcı olur.
+
+```powershell
+# Kurgusal örnek (sentetik tarih). Gerçek bir kişinin adı ve doğum verisi yalnız o kişinin onayıyla, yalnız yerelde kullanılır. Tek kart: cikti/k1/kart.{json,html,md,txt} (ya da --json/--html(--cikti)/--md/--metin ile tek dosya)
+.venv\Scripts\python -m harita_karti uret --tarih 1990-05-17 --saat 14:30 --tz Europe/Istanbul --enlem 41.02 --boylam 40.52 --cinsiyet kadin --karakter-id k1 --ad Örnek --cikti-klasoru cikti\
+# Günlük transit paneli (HTML/MD/JSON'a eklenir; sıkı .txt'ye girmez)
+.venv\Scripts\python -m harita_karti uret ... --gun 2026-12-08 --cikti k1.html
+# Toplu: JSON listesi ya da CSV (karakter_id,tarih,saat,tz,enlem,boylam,cinsiyet[,ad,yer,fold]) -> cikti/<id>/kart.* + index.html
+.venv\Scripts\python -m harita_karti toplu --girdi liste.csv --cikti cikti\
+```
+
+Günün değişen kısmı LLM'e ayrı verilir: `harita_karti.metin.gunluk_metin(kart, gun, tz)` (tz zorunlu) yalnız
+kart verisinden transit konumlarını ve transit→natal açıları sıkı metin olarak döndürür
+(`harita.transit` ile aynı orblar ve natal nokta kümesi).
+
+### Asteroit dosyası `seas_18.se1` (isteğe bağlı)
+
+Kiron, Ceres, Pallas, Juno, Vesta Moshier'de yoktur; Swiss Ephemeris asteroit dosyası `seas_18.se1`
+(1800–2399, ~240 KB) gerekir. Dosya **repoya konmaz** (`.gitignore`: `yazilim/veri/`, `*.se1`).
+Varsayılan yer `yazilim/veri/efemeris/seas_18.se1`; başka yer için `YULAPERSONA_EPHE` ortam değişkeni.
+Dosya yoksa bu beş cisim atlanır, kart `meta.uyarilar` içinde not düşer; hesap çökmez.
+
+```powershell
+cd yazilim
+mkdir veri\efemeris
+curl.exe -L -o veri\efemeris\seas_18.se1 https://raw.githubusercontent.com/aloistr/swisseph/master/ephe/seas_18.se1
+```
+
+Lisans: Swiss Ephemeris veri dosyaları Astrodienst AG'nindir ve Swiss Ephemeris ile aynı çift lisansa
+(AGPL-3.0 ya da ücretli Professional License) tabidir; bu proje AGPL seçeneğini kullanır (bkz. `NOTICE.md`).
+Kaynak: Astrodienst'in resmi deposu https://github.com/aloistr/swisseph (`ephe/`). Asteroit dosyası
+varken Dünya/Güneş konumu için `sepl_*.se1` olmadığından swisseph Moshier'e düşer; asteroit yörüngesi
+dosyadan gelir. Bir web hesaplayıcısıyla (astrokora) tek bir haritada karşılaştırıldı: Kiron, Lilith,
+Juno, Ceres, Vesta saniyesine aynı, Pallas 1″ fark; ASC/MC/Vertex ~12″ fark (koordinat yuvarlaması).
+Tek örnektir; genelleme yapılmamalıdır.
 
 ## Diyalog (Aşama 2) — ilk dikey dilim
 

@@ -28,7 +28,7 @@ Ayrıntı: `../teamse yüklenenler/YYI-1046_O4_AraRapor.pdf` (tez klasöründe, 
 | **Tester (zorunlu)** | Claude Sonnet 5.5 (alt ajan) | Test yazar ve çalıştırır; hesapları bağımsız kaynakla karşılaştırır |
 | **Kontrolcü (zorunlu)** | Claude Opus 5.5 (ayrı alt ajan) | Kod incelemesi; ara rapora ve plana uygunluk; kaynağın söylediğinden fazlasını söyleme denetimi |
 | İkinci geliştirici | GitHub Copilot CLI (`copilot -p`, Auto model) + VS Code satır içi öneri | Sınırlı, iyi tanımlı düzeltmeler; kullanıcı kod yazarken öneri |
-| **İkinci kontrolcü** | Antigravity (`agy -p --mode plan`, Gemini 4 Hydrogen) | Claude dışı model ailesinden bağımsız inceleme (salt okunur); demo arayüz taslağı |
+| **İkinci kontrolcü** | Antigravity (`agy -p --mode plan`, Gemini 4 Hydrogen) | Claude dışı model ailesinden bağımsız inceleme (salt okunur); şirketin **gözü**: görsel çıktıların ekran görüntülerini referansla karşılaştırır; demo arayüz taslağı |
 | Danışma / D7 adayı | DeepSeek (Ollama `deepseek-r1:8b`) | Türkçe diyalog örneklerine ikinci bakış; modelden bağımsızlık deneyinde aday diyalog modeli |
 | Saha (ürünün parçası, çalışan değil) | Ollama: qwen2.5:7b, llama3.1:8b, llama3.2:3b | Aşama 2 diyalog modeli (qwen), D7 modelden bağımsızlık (llama3.1), duman testi (llama3.2) |
 
@@ -41,6 +41,9 @@ Ayrıntı: `../teamse yüklenenler/YYI-1046_O4_AraRapor.pdf` (tez klasöründe, 
 5. Bulgu ara rapor veya TÜBİTAK başvurusundaki plan varsayımlarıyla çelişirse belge değiştirilmez; önce kullanıcıya sorulur.
 6. Hesaplanan astronomik değerler (gezegen konumu, ev, açı) bağımsız bir kaynakla doğrulanmadan "doğru" sayılmaz.
 7. Uydurma künye, uydurma sonuç, test edilmemiş "çalışıyor" iddiası yasaktır. Sonuçlar olduğu gibi raporlanır.
+8. **Her kart kendi klasöründe:** `<çıktı>/<karakter_id>/kart.{json,html,md,txt}`; ekran görüntüleri de aynı klasöre. Dağınık dosya bırakılmaz; toplu üretimde de geçerli.
+9. **Görsel çıktılar Antigravity'den geçer:** HTML/görsel değişikliklerinde Chrome headless ekran görüntüsü (masaüstü + 390 px) `agy`'ye verilir. Sayısal değerler (derece, ev, orb) görselden değil kod ve testle doğrulanır; Antigravity görselden sayı okurken yanılabilir (ör. ev sınırına yakın cisim, çok uzun görüntüde satır sayımı).
+10. **Gerçek kişinin kartı kişisel veridir:** doğum tarihi yazılmasa da konumlar doğum anını açığa çıkarır. Gerçek kişi kartları yalnız yerelde (repo dışı) tutulur; repoya, teste, örneğe yalnız sentetik veri girer.
 
 ## Kota ve yönlendirme
 
