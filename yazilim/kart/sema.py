@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import re
 from difflib import SequenceMatcher
+from typing import NamedTuple
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -221,22 +222,32 @@ def _cumle_sayisi(metin: str) -> int:
     return len([p for p in re.split(r"[.!?…]+", metin) if p.strip()])
 
 
-def denetle(kart: KarakterKarti, girdi: KartGirdisi) -> list[str]:
-    """Kartı girdiye göre anlamsal olarak denetler; hata mesajları listesi (boş = geçti)."""
-    hatalar: list[str] = []
+class DenetimHatasi(NamedTuple):
+    """Tek denetim hatası. `yol` serbest metin alanının yoludur (`_metin_alanlari` ile aynı);
+    None ise hata metin alanı düzeltmesiyle giderilemez (dayanak, yaş, şema sürümü)."""
+
+    yol: str | None
+    mesaj: str
+
+
+def denetle_ayrintili(kart: KarakterKarti, girdi: KartGirdisi) -> list[DenetimHatasi]:
+    """`denetle` ile aynı denetim; her hata, düzeltilebileceği metin alanı yoluyla birlikte."""
+    hatalar: list[DenetimHatasi] = []
     kimlikler = girdi.harita.kimlikler()
 
     if kart.sema_surumu != SEMA_SURUMU:
-        hatalar.append(f"sema_surumu {kart.sema_surumu!r}, beklenen {SEMA_SURUMU!r}")
+        hatalar.append(DenetimHatasi(None, f"sema_surumu {kart.sema_surumu!r}, beklenen {SEMA_SURUMU!r}"))
 
     n = _cumle_sayisi(kart.kimlik_ozeti)
     if not KIMLIK_OZETI_CUMLE[0] <= n <= KIMLIK_OZETI_CUMLE[1]:
-        hatalar.append(f"kimlik_ozeti {n} cümle; {KIMLIK_OZETI_CUMLE[0]}–{KIMLIK_OZETI_CUMLE[1]} olmalı")
+        hatalar.append(DenetimHatasi(
+            "kimlik_ozeti",
+            f"kimlik_ozeti {n} cümle; {KIMLIK_OZETI_CUMLE[0]}–{KIMLIK_OZETI_CUMLE[1]} olmalı"))
 
     def dayanak_denetle(yer: str, dayanak: list[str]) -> None:
         for d in dayanak:
             if d not in kimlikler:
-                hatalar.append(f"{yer}: dayanak {d!r} girdide yok")
+                hatalar.append(DenetimHatasi(None, f"{yer}: dayanak {d!r} girdide yok"))
 
     for i, m in enumerate(kart.motivasyonlar):
         dayanak_denetle(f"motivasyonlar[{i}]", m.dayanak)
@@ -248,13 +259,14 @@ def denetle(kart: KarakterKarti, girdi: KartGirdisi) -> list[str]:
         yer = f"tepki_kurallari[{i}]"
         dayanak_denetle(yer, t.dayanak)
         if not re.match(r"eğer\s+\S", _normal(t.kosul)):
-            hatalar.append(f"{yer}.kosul 'Eğer' ile başlamıyor")
+            hatalar.append(DenetimHatasi(f"{yer}.kosul", f"{yer}.kosul 'Eğer' ile başlamıyor"))
         if not re.match(r"o zaman\s+\S", _normal(t.tepki)):
-            hatalar.append(f"{yer}.tepki 'O zaman' ile başlamıyor")
+            hatalar.append(DenetimHatasi(f"{yer}.tepki", f"{yer}.tepki 'O zaman' ile başlamıyor"))
         nk = _normal(t.kosul)
         for j, onceki in gorulen:
             if nk == onceki or SequenceMatcher(None, nk, onceki).ratio() >= KOPYA_BENZERLIK_ESIGI:
-                hatalar.append(f"{yer}.kosul, tepki_kurallari[{j}].kosul ile aynı/kopya")
+                hatalar.append(DenetimHatasi(
+                    f"{yer}.kosul", f"{yer}.kosul, tepki_kurallari[{j}].kosul ile aynı/kopya"))
                 break
         gorulen.append((i, nk))
 
@@ -262,20 +274,26 @@ def denetle(kart: KarakterKarti, girdi: KartGirdisi) -> list[str]:
     for i, h in enumerate(kart.hayat_zaman_cizelgesi):
         yer = f"hayat_zaman_cizelgesi[{i}]"
         if h.yas > girdi.yas:
-            hatalar.append(f"{yer}: yaş {h.yas} mevcut yaştan ({girdi.yas}) büyük")
+            hatalar.append(DenetimHatasi(None, f"{yer}: yaş {h.yas} mevcut yaştan ({girdi.yas}) büyük"))
         if h.yas < onceki_yas:
-            hatalar.append(
-                f"{yer}: yaş {h.yas}, önceki en büyük yaştan ({onceki_yas}) küçük; sıra artan olmalı")
+            hatalar.append(DenetimHatasi(
+                None, f"{yer}: yaş {h.yas}, önceki en büyük yaştan ({onceki_yas}) küçük; "
+                      "sıra artan olmalı"))
         onceki_yas = max(onceki_yas, h.yas)
 
     for yer, metin in _metin_alanlari(kart):
         if not metin.strip():
-            hatalar.append(f"{yer}: yalnız boşluk")
+            hatalar.append(DenetimHatasi(yer, f"{yer}: yalnız boşluk"))
             continue
         bulunan = astroloji_terimleri(metin)
         if bulunan:
-            hatalar.append(f"{yer}: astroloji terimi ({', '.join(bulunan)})")
+            hatalar.append(DenetimHatasi(yer, f"{yer}: astroloji terimi ({', '.join(bulunan)})"))
     return hatalar
+
+
+def denetle(kart: KarakterKarti, girdi: KartGirdisi) -> list[str]:
+    """Kartı girdiye göre anlamsal olarak denetler; hata mesajları listesi (boş = geçti)."""
+    return [h.mesaj for h in denetle_ayrintili(kart, girdi)]
 
 
 def _metin_alanlari(kart: KarakterKarti) -> list[tuple[str, str]]:

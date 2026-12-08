@@ -173,7 +173,8 @@ def main(argv: list[str] | None = None) -> int:
     print(f"{'GEÇTİ' if sonuc.basarili else 'KALDI'} | deneme: {m['deneme_sayisi']} | "
           f"süre: {m['sure_s']} s | dosya: {yol}")
     for i, h in enumerate(m["deneme_hatalari"], 1):
-        print(f"  deneme {i}: {len(h)} hata" + "".join(f"\n    - {x}" for x in h[:20]))
+        tur = m["deneme_turleri"][i - 1]
+        print(f"  deneme {i} ({tur}): {len(h)} hata" + "".join(f"\n    - {x}" for x in h[:20]))
     return 0 if sonuc.basarili else 1
 
 

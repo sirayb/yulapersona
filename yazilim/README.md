@@ -170,6 +170,17 @@ Astrolojinin doğruluğu iddia edilmez; harita yalnız yapılandırılmış kiş
   aynı payla sınırlanır, pay dolarsa `done_reason=length` olur. Ağ/HTTP/zaman aşımı
   hataları `SaglayiciHatasi` olur (mesajda anahtar ya da başlık yok; Anthropic gövdesinden yalnız
   `error.type`/`error.message`); CLI bunları Türkçe hata + çıkış kodu 2 ile bildirir.
+- **Girdiye özel şema** (`kart_semasi(girdi)`): Ollama `format` olarak, `KarakterKarti` şemasının
+  kopyası verilir; `dayanak` listelerinin öğeleri girdideki harita kimlikleriyle sınırlanır (`enum`),
+  yani model olmayan kimlik üretemez (kısıtlı çözümleme). Sistem istemi sabit kalır, enum yalnız
+  `format`'ta yaşar; Anthropic yolu değişmez.
+- **Alan düzeyinde onarım:** kart şemaya uyuyor ve tüm hatalar serbest metin alanlarındaysa
+  (astroloji terimi, kopya koşul, "Eğer/O zaman" biçimi, boş metin, kimlik özeti uzunluğu) tüm kart
+  yeniden üretilmez; yalnız hatalı alanların eski metni ve hata nedeni (+ kimlik özeti bağlamı) modele
+  gönderilir, dönen `{alan yolu: yeni metin}` karta yamalanır ve kart yeniden denetlenir. Dayanak,
+  yaş, şema veya JSON hatasında tam yeniden üretim yapılır. Onarım çağrıları `deneme` sınırına
+  sayılır ve ölçere `amac=kart_onarim` ile yazılır; meta'da her denemenin türü (`deneme_turleri`:
+  uretim/onarim) ve hata sayısı (`deneme_hata_sayilari`) bulunur. İstem sürümü `kart-istem-4`.
   Kart bir kez üretilir: `kart_kaydet` var olan `<karakter-id>.json` dosyasını ezmez
   (`FileExistsError`; CLI `uret` LLM çağrısından önce kontrol eder, ezmek için `--uzerine-yaz`).
   Başarısız üretim (denemeler bitti, hata var) kart değildir: `<karakter-id>.basarisiz.json`

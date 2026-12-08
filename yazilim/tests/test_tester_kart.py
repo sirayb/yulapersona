@@ -290,3 +290,67 @@ def test_t_cli_basarili_kart_sonrasi_basarisiz_deneme_karti_bozmaz(girdi, tmp_pa
                      "--enlem", "41.02", "--boylam", "40.52", "--meslek", "eczacı", "--yas", "34",
                      "--saglayici", "ollama", "--model", "m", "--karakter-id", "k", "--klasor", str(tmp_path)])
     assert rc == 2 and not (tmp_path / "k.basarisiz.json").exists()
+
+
+# ---- Tur 5 (Tester, bağımsız): girdiye özel şema + alan düzeyinde onarım
+
+class _S:
+    saglayici = "diger"
+    model = "s"
+
+    def __init__(self, yanitlar):
+        self.yanitlar, self.cagrilar = list(yanitlar), []
+
+    def uret(self, sistem, mesajlar, *, karakter_id=None, deney_id=None, sema=None, amac=None):
+        self.cagrilar.append((sistem, mesajlar, sema, amac))
+        return self.yanitlar.pop(0)
+
+
+def _tum_dayanaklar(sema):
+    """Şemadaki tüm 'dayanak' özelliklerini (kök + $defs) döndürür."""
+    return [t["properties"]["dayanak"] for t in [sema, *sema["$defs"].values()]
+            if "dayanak" in t.get("properties", {})]
+
+
+def test_t5_sema_enum_ve_ozgun_sabit(girdi):
+    from kart.uretici import kart_semasi
+    once = json.dumps(KarakterKarti.model_json_schema(), sort_keys=True)
+    sema = kart_semasi(girdi)
+    d = _tum_dayanaklar(sema)
+    assert len(d) >= 2
+    assert all(x["items"]["enum"] == sorted(girdi.harita.kimlikler()) for x in d)
+    assert json.dumps(KarakterKarti.model_json_schema(), sort_keys=True) == once
+
+
+def test_t5_onarim_kucuk_dogru_alan_ve_terimler(girdi):
+    v = copy.deepcopy(ornek_kart_verisi(girdi))
+    v["tepki_kurallari"][1]["tepki"] = "O zaman Akrep burcu gibi davranır."
+    s = _S([json.dumps(v, ensure_ascii=False),
+            json.dumps({"tepki_kurallari[1].tepki": "O zaman sessizce bekler."}, ensure_ascii=False)])
+    r = kart_uret(girdi, s, "t", deneme=2)
+    assert r.basarili and len(s.cagrilar) == 2
+    assert r.kart.tepki_kurallari[1].tepki == "O zaman sessizce bekler."
+    assert r.kart.tepki_kurallari[0] == KarakterKarti.model_validate(ornek_kart_verisi(girdi)).tepki_kurallari[0]
+    _, mesajlar, sema, amac = s.cagrilar[1]
+    assert amac == "kart_onarim" and s.cagrilar[0][3] != "kart_onarim"
+    metin = json.dumps(mesajlar, ensure_ascii=False)
+    assert "Akrep" in metin and "burç" in metin          # hatalı terimler modele söyleniyor
+    assert len(metin) < len(json.dumps(v, ensure_ascii=False)) // 2  # tam kart gitmedi
+    assert list(sema["properties"]) == ["tepki_kurallari[1].tepki"]
+    assert r.meta["deneme_turleri"] == ["uretim", "onarim"]
+
+
+def test_t5_cagri_siniri_ve_dayanak_tam_yeniden(girdi):
+    v = copy.deepcopy(ornek_kart_verisi(girdi))
+    v["kimlik_ozeti"] = "Akrep burcu."
+    bos = {"kimlik_ozeti": "Güneş Akrep burcu."}
+    s = _S([json.dumps(v, ensure_ascii=False)] + [json.dumps(bos, ensure_ascii=False)] * 5)
+    r = kart_uret(girdi, s, "t", deneme=3)
+    assert not r.basarili and len(s.cagrilar) <= 4
+    v2 = copy.deepcopy(ornek_kart_verisi(girdi))
+    v2["motivasyonlar"][0]["dayanak"] = ["yok:yok"]
+    v2["kimlik_ozeti"] = "Akrep burcu."
+    s2 = _S([json.dumps(v2, ensure_ascii=False), json.dumps(ornek_kart_verisi(girdi), ensure_ascii=False)])
+    r2 = kart_uret(girdi, s2, "t", deneme=2)
+    assert r2.basarili and r2.meta["deneme_turleri"] == ["uretim", "uretim"]
+    assert all(c[3] != "kart_onarim" for c in s2.cagrilar)

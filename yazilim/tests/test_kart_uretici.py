@@ -48,9 +48,13 @@ class SahteSaglayici:
     def __init__(self, yanitlar):
         self.yanitlar = list(yanitlar)
         self.cagrilar = []
+        self.semalar = []
+        self.amaclar = []
 
-    def uret(self, sistem, mesajlar, *, karakter_id=None, deney_id=None):
+    def uret(self, sistem, mesajlar, *, karakter_id=None, deney_id=None, sema=None, amac=None):
         self.cagrilar.append((sistem, [dict(m) for m in mesajlar], karakter_id))
+        self.semalar.append(sema)
+        self.amaclar.append(amac)
         return self.yanitlar.pop(0)
 
 
@@ -225,7 +229,7 @@ def test_ollama_istek_ve_kayit(monkeypatch, girdi, _gecici_db):
     govde = json.loads(istek.data)
     assert govde["stream"] is False and govde["options"]["num_ctx"] == 16384
     assert govde["options"]["num_predict"] == ur.CIKTI_PAYI == 4096
-    assert govde["format"] == KarakterKarti.model_json_schema()
+    assert govde["format"] == ur.kart_semasi(girdi)
     assert govde["messages"][0] == {"role": "system", "content": ur.sistem_istemi()}
     r = satirlar(_gecici_db)[0]
     assert (r["saglayici"], r["amac"], r["karakter_id"], r["deney_id"]) == (
@@ -663,4 +667,4 @@ def test_cli_basarisiz_ile_biten_karakter_id_kod_2(monkeypatch, tmp_path, capsys
 def test_istem_zodyak_ve_yildiz_haritasini_yasaklar_ve_surum():
     s = ur.sistem_istemi()
     assert "zodyak" in s and "yıldız haritası" in s
-    assert ur.ISTEM_SURUMU == "kart-istem-3"
+    assert ur.ISTEM_SURUMU == "kart-istem-4"
