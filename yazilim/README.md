@@ -207,6 +207,79 @@ Astrolojinin doğruluğu iddia edilmez; harita yalnız yapılandırılmış kiş
 .venv\Scripts\python -m kart denetle veri\kartlar\k1.json
 ```
 
+## Diyalog (Aşama 2) — ilk dikey dilim
+
+Üç paket: `durum` (günlük PAD + gün içi kayma + sözel ifade), `bellek` (olay belleği, geri çağırma,
+ilişki, SQLite deposu), `diyalog` (karakter kaydı, istem kurucu, sağlayıcılar, döngü, senaryo, CLI).
+Astrolojinin doğruluğu iddia edilmez; harita yalnız yapılandırılmış zamanlama dili olarak kullanılır.
+Paket listesi değiştiğinden düzenlenebilir kurulum bir kez yenilenmelidir (`pip install -e .`).
+
+- **Karakter kaydı:** kart dosyasında doğum verisi yoktur; `veri/karakterler/<id>.json` doğum verisi,
+  kart yolu ve kart hash'ini tutar (git dışı). Yüklenirken hash denetlenir, kart değişmişse hata.
+- **Günlük durum** (`durum/gunluk.py`, `durum/kurallar.py`, `KURAL_SURUMU = "pad-kural-2"`):
+  `harita.transit_day` (yerel 12:00) açılarından `w = h·t·f·(1 − orb/orb_max)`,
+  `PAD_gün = tanh(KAZANC[b]·Σ w·v_b)`; `v` transit × (uyumlu/gergin/kavuşum) tablosundan. Orb sınırı haritanınki
+  (2°, Ay 6°). Tablo büyüklükleri ve h/t/f ağırlıkları **tasarım kararıdır**; katkı dökümü kaydedilir.
+  **Kalibrasyon (pad-kural-2):** boyut başına kazanç `KAZANC = {p: 1,7, a: 2,5, d: 3,2}` (tablonun
+  işaret/oranları değişmedi). `python -m durum dagilim --ornek 30 --baslangic 2026-01-01 --bitis 2026-12-31`
+  ölçümü (30 kurgusal doğum × 365 gün): toplam std P 0,306 / A 0,240 / D 0,297 (pad-kural-1: 0,193 /
+  0,140 / 0,113); |x| > 0,9 gün oranı P %0,02 / A %3,35 / D %0,42; karakterler arası ort |r| P 0,148 /
+  A 0,153 / D 0,147. A için hedef 0,28–0,32 tutmadı: ham A toplamı pozitif ortalamalı (0,277), kazanç
+  arttıkça tanh doyup std ≈ 0,26'da düzleşir; uç oranı < %5 sınırı kazancı 2,5'te tutar.
+- **Gün içi kayma:** `Δ_t = 0,7·Δ_{t−1} + U(uyaran)`, `PAD_anlık = clip(PAD_gün + Δ_t)`. Uyaranlar:
+  nötr, övgü, eleştiri (D işareti günlük D'nin işareti), kriz, görmezden gelinme.
+- **Olay belleği** (LLM'siz): `‖ΔPAD_anlık‖ ≥ 0,25` ya da uyaran ≠ nötr ise kodla şablon özet,
+  5 harf önek anahtarları ve önem; geri çağırma `0,4R + 0,3·önem + 0,3·ilgi`, en iyi 2, puan ≥ 0,35,
+  aynı günün son 3 turu hariç.
+- **İlişki:** güven/yakınlık, nötr (0, 0) başlangıç; olumsuz uyaran olumludan 3 kat etkili (η⁻ 0,30,
+  η⁺ 0,10; duman testinde 0,15/0,05 ile 16 turda kademe değişmemişti); sözel kademe sınırları ±0,1 ve ±0,35 (5 kademe; PAD kademelerinden ayrı); gün değişince yakınlık 0'a doğru günde 0,02 söner. Olay ve ilişki `deney_id` ile kapsamlanır.
+- **İstem** (`diyalog/istem.py`, `diyalog-istem-2`): rol → kart (dayanak alanları yok) → ruh hâli
+  (Türkçe kademe + sekizli etiketi, sayı yok) → ilişki (sözel) → hatıralar → bugünkü geçmiş (≤ 8 tur)
+  → mesaj. İstem kurucu haritayı hiç almaz. Tahmini girdi (karakter/3 × güvenlik katsayısı 1,15; gerçek/tahmin ölçümü 1,07–1,09, 16 tur, qwen2.5:7b) `4096 − 160`'ı aşarsa en eski
+  geçmiş turları atılır. `Kosul` bayraklarıyla (durum, bellek, ilişki, iç ses) katmanlar çıkarılabilir.
+  Rol metni: yalnız Türkçe, yabancı sözcük yok; iç ses karakterin kendi düşüncesidir (talimattan söz
+  etmez). Hatıralar bölümü "Tırnak içindeki sözler o kişiye aittir; senin başına gelmedi." ile başlar;
+  hatıra özeti `{gün}: {kişi} … — {kişi}: "söz"` biçimindedir (sözün sahibi tırnaktan önce).
+- **Ölçümler (engelleme yok):** tur kaydında `yabanci_sozcuk` (yanıt + iç sesteki İngilizce/Latin harfli
+  yabancı sözcük sayısı; kısa sık sözcük listesi + w/x/q + -ing/-tion kalıpları, `diyalog/yabanci.py`,
+  düşük kesinlik) ve `atlandi`. Senaryoda istemi bağlama sığmayan tur (`IstemTasmasi`) koşuyu
+  durdurmaz: `atlandi=1` kaydedilir, uyarı stderr'e yazılır, geçmişe/ilişkiye/olaya girmez.
+- **Sağlayıcılar** (`diyalog/saglayici.py`), yanıt JSON `{"ic", "yanit"}` (iç ses kapalıysa yalnız
+  `yanit`):
+  - `OllamaDiyalog`: `/api/chat`, `num_ctx` 4096 sabit, `num_predict` 160, `temperature` 0,7, `seed`,
+    `format` = yanıt şeması. Varsayılan model `qwen2.5:7b`.
+  - `AnthropicDiyalog`: ham HTTP, `anthropic-version` kart üreticisiyle aynı; `max_tokens` 400,
+    `thinking: disabled`, `output_config: {effort: low, format: json_schema}`; temperature/top_p/top_k
+    gönderilmez, assistant prefill yok, seed yok (kayıtta null). Anahtar yalnız `ANTHROPIC_API_KEY`.
+    Varsayılan model `claude-haiku-5-5`. **API ile doğrulanmadı:** `output_config.format` ve
+    `thinking: disabled`'ın Haiku 5.5'te kabul edildiği gerçek çağrıyla henüz sınanmadı.
+    `stop_reason=refusal` oturumu durdurmaz (boş yanıt, `done_reason=refusal`).
+  - `SahteDiyalog`: deterministik, ağsız; aldığı istemleri kaydeder.
+  - Kesilme (`done_reason=length` / `max_tokens`): yeniden deneme yok; yanıt son cümleye kırpılır,
+    `kesildi` işaretlenir. Her gerçek çağrı ölçere `amac=diyalog`, `deney_id`, `karakter_id` ile yazılır.
+- **Kayıt:** `veri/diyalog.sqlite` (`DIYALOG_DB` / `--db`): karakter, kişi, günlük durum, oturum, tur
+  (istem metni + hash, anlık PAD, token sayıları, `done_reason`, kesildi, JSON hatası, seed, geri
+  çağrılan olaylar, yanıttaki astroloji terimleri = sızıntı), olay, ilişki + ilişki geçmişi (neden).
+  Kayıtta duvar saati yoktur: aynı girdi + seed + sahte sağlayıcı aynı veritabanını üretir.
+  Seed = hash(deney_id, karakter_id, gün, sıra). Aynı (karakter, kişi, gün, deney) oturumu yeniden
+  açılırsa kaldığı yerden devam eder. JSONL yalnız analiz için dışa aktarımdır.
+- **Uyaran sınıflandırma:** senaryoda dosyadaki etiket; serbest sohbette basit anahtar sözcük sözlüğü
+  (`diyalog/uyaran.py`, düşük isabet beklenir).
+- **Henüz yok:** sinastri, Big Five tabanı, LLM özeti, daha iyi uyaran sınıflandırma, ortak `llm/` paketi.
+
+```powershell
+# Karakter kaydı (kart + doğum verisi)
+.venv\Scripts\python -m diyalog karakter-ekle --karakter-id k1 --kart veri\kartlar\k1.json --tarih 1990-05-17 --saat 14:30 --tz Europe/Istanbul --enlem 41.02 --boylam 40.52
+# Günlük durum / takvim / kalibrasyon dağılımı
+.venv\Scripts\python -m durum gun --karakter-id k1 --gun 2026-12-08
+.venv\Scripts\python -m durum takvim --karakter-id k1 --baslangic 2026-12-01 --bitis 2026-12-31
+.venv\Scripts\python -m durum dagilim --ornek 6 --baslangic 2026-01-01 --bitis 2026-12-31
+# Sohbet (REPL: /durum /bellek /iliski /istem /cik) ve betikli senaryo
+.venv\Scripts\python -m diyalog sohbet --karakter-id k1 --saglayici ollama --gun 2026-12-08
+.venv\Scripts\python -m diyalog senaryo senaryo.json --saglayici anthropic
+.venv\Scripts\python -m diyalog disa-aktar --cikti veri\diyalog.jsonl --deney-id D1
+```
+
 ## Test
 
 ```powershell
