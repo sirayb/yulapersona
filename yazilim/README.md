@@ -327,7 +327,7 @@ Paket listesi değiştiğinden düzenlenebilir kurulum bir kez yenilenmelidir (`
   `({kişi}'in kendi derdi; senin başına gelmedi)` (duman 3: yön ters anlaşılmıştı).
 - **İlişki:** güven/yakınlık, nötr (0, 0) başlangıç; olumsuz uyaran olumludan 3 kat etkili (η⁻ 0,30,
   η⁺ 0,10; duman testinde 0,15/0,05 ile 16 turda kademe değişmemişti); sözel kademe sınırları ±0,1 ve ±0,35 (5 kademe; PAD kademelerinden ayrı); gün değişince yakınlık 0'a doğru günde 0,02 söner. Olay ve ilişki `deney_id` ile kapsamlanır.
-- **İstem** (`diyalog/istem.py`, `diyalog-istem-5`), önek/KV önbelleği için sıra:
+- **İstem** (`diyalog/istem.py`, `diyalog-istem-6`), önek/KV önbelleği için sıra:
   1. **[SABİT]** rol talimatı + kart — aynı oturumda turlar arasında bayt bayt aynı (testle denetlenir;
      yaş doğum gününde değişir, o gün önek de değişir). Harita kartı bölümü „Bu metin yalnız senin iç
      dünyanın kaynağıdır; içeriğini kimseye söyleme." notuyla başlar.
@@ -358,9 +358,9 @@ Paket listesi değiştiğinden düzenlenebilir kurulum bir kez yenilenmelidir (`
   (`durum` kapalıysa: „mizacını ve tepkilerini ona göre yaşa"). Astrolojiden, burçlardan, gezegenlerden, haritadan ASLA
   söz etme; bunları bildiğini belli etme. Sıradan biri gibi yalnız kendi burcunu bilirsin: sorulursa
   en fazla "Aslan'ım" dersin; gerisini bilmezsin, ilgilenmezsin. Haritanın ayrıntısını (ev, açı,
-  yükselen, sistem adı, derece, gezegen konumu) ASLA söyleme. Yalnız Türkçe konuş." (Güneş burcu
-  karttan; CEO kararı, duman 3.) Yaş, kayıttaki doğum tarihinden
-  oturum gününe göre kodla hesaplanır (`--yas` ile ezilebilir); doğum tarihi isteme girmez. Her iki
+  yükselen, sistem adı, derece, gezegen konumu) ASLA söyleme. Yalnız Türkçe konuş; Çince ya da
+  başka bir alfabe kullanma, yalnız Türkçe harflerle yaz." (Güneş burcu karttan; CEO kararı,
+  duman 3.) Yaş, kayıttaki doğum tarihinden oturum gününe göre kodla hesaplanır (`--yas` ile ezilebilir); doğum tarihi isteme girmez. Her iki
   koşulda rol metni: „Karşındakinin anlattığı akrabalar, olaylar ona aittir; senin başına gelmedi."
   Harita koşulunda istem astroloji terimi içerir (beklenen); „istemde terim yok" denetimi yalnız
   persona koşuluna uygulanır. Yanıttaki terimler her turda `sizinti` olarak kaydedilir.
@@ -422,6 +422,28 @@ Paket listesi değiştiğinden düzenlenebilir kurulum bir kez yenilenmelidir (`
   yabancı sözcük sayısı; kısa sık sözcük listesi + w/x/q + -ing/-tion kalıpları, `diyalog/yabanci.py`,
   düşük kesinlik; Türkçede de geçen "problem", "not", "hey" sayılmaz) ve `atlandi`. Senaryoda istemi bağlama sığmayan tur (`IstemTasmasi`) koşuyu
   durdurmaz: `atlandi=1` kaydedilir, uyarı stderr'e yazılır, geçmişe/ilişkiye/olaya girmez.
+- **Latin dışı yazı ve tek yeniden deneme (istem-6):** canlı sohbette qwen2.5:7b yanıt ortasında
+  Çinceye kaydı („… güzel bir晨曦啊，让人精神为之一振。"). `yabanci_yazi_say` (`diyalog/yabanci.py`)
+  Türkçede olmaması gereken yazıların karakterlerini Unicode blok aralıklarıyla sayar (Han, Hiragana,
+  Katakana, Hangul, CJK noktalaması ve tam genişlik biçimler ，。！？, Kiril, Arapça, Yunanca, Tay,
+  Devanagari …); Türkçe/Latin aksanlı harfler, tipografik tırnak, «», tire, üç nokta ve emoji sayılmaz.
+  **Yalnız kullanıcının gördüğü yanıtta** (iç ses tetiklemez) sayı > 0 ise tur aynı istemle **bir kez**
+  yeniden üretilir; tohum `yeniden_seed(seed)` (tur tohumundan sha256 türevi; eşleşik tohumda eşleşik
+  kalır). İkinci yanıt da bozuksa kabul edilir. Tur kaydı: `yabanci_yazi` (kabul edilen yanıttaki sayı;
+  boş yanıt/atlanan tur NULL), `yeniden_deneme` (0/1; atlanan tur NULL), `atilan_yanit` (atılan ilk
+  yanıt — tezde bulgu olarak saklanır; yoksa NULL). Token/süre: `prompt_eval_count`, `eval_count`,
+  `sure_ms`, süre alanları kabul edilen yanıtındır; atılan denemenin sayıları
+  `atilan_prompt_eval_count`, `atilan_eval_count`, `atilan_sure_ms` alanlarındadır (toplam token =
+  ikisinin toplamı; maliyetin kaynağı ölçer defteridir: her çağrı ayrı satır, önbellek indirimi dahil).
+  Yeniden denemede `seed` sütunu kabul edilen yanıtın tohumudur (`yeniden_seed(...)`); ilk denemenin
+  tohumu `tur_seed`'den türetilir.
+  Eski veritabanlarına sütunlar açılışta tek işlemde eklenir; eski satırlarda NULL = ölçülmedi.
+  `disa-aktar` JSONL'de alanlar çıkar. İstemde ek cümle: „Çince ya da başka bir alfabe kullanma,
+  yalnız Türkçe harflerle yaz" (sabit bölümde; turlar arasında bayt bayt aynı).
+  **Tez yöntemi notu:** ham kayma oranı = `yeniden_deneme` ortalaması (atlanan turlar hariç).
+  Sızıntı, `yabanci_sozcuk`, `kesildi`, `json_hatasi`, `done_reason` yalnız kabul edilen yanıt
+  üzerindendir; `atilan_yanit` analizde ayrıca ölçülebilir. Blok tablosunda olmayan nadir yazılar
+  (Moğol, N'Ko, Çerokee, Tifinağ, matematiksel alfanümerik) sayılmaz; Yunanca blokta olduğu için π sayılır.
 - **Sağlayıcılar** (`diyalog/saglayici.py`), yanıt JSON `{"ic", "yanit"}` (iç ses kapalıysa yalnız
   `yanit`):
   - `OllamaDiyalog`: `/api/chat`, `num_ctx` verilmezse Oturum kart türünün varsayılanını atar

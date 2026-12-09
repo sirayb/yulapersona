@@ -22,6 +22,12 @@ from .olay import Olay
 
 VARSAYILAN_DB = Path(__file__).resolve().parent.parent / "veri" / "diyalog.sqlite"
 
+# Latin dışı yazı ölçümü ve tek yeniden deneme (diyalog.dongu); NULL = ölçülmedi.
+YENIDEN_DENEME_SUTUNLARI: tuple[tuple[str, str], ...] = (
+    ("yabanci_yazi", "INTEGER"), ("yeniden_deneme", "INTEGER"), ("atilan_yanit", "TEXT"),
+    ("atilan_prompt_eval_count", "INTEGER"), ("atilan_eval_count", "INTEGER"), ("atilan_sure_ms", "REAL"),
+)
+
 _SEMA = """
 CREATE TABLE IF NOT EXISTS karakter (
     id TEXT PRIMARY KEY, kart_yolu TEXT NOT NULL, kart_hash TEXT NOT NULL, dogum_json TEXT NOT NULL
@@ -60,6 +66,12 @@ CREATE TABLE IF NOT EXISTS tur (
     sizinti_ayrinti_json TEXT,
     prompt_eval_duration_ms REAL, eval_duration_ms REAL,   -- Ollama (önek önbelleği göstergesi)
     cache_read_input_tokens INTEGER,                        -- Anthropic usage
+    -- Latin dışı yazı (CJK, Kiril, …; diyalog.yabanci) yalnız kabul edilen yanıtta. Yanıtta varsa tur
+    -- bir kez yeniden üretilir: yeniden_deneme 0/1, atılan ilk yanıt ve onun token/süre sayıları
+    -- atilan_* (prompt_eval_count/eval_count/sure_ms kabul edilenin; tur toplamı = ikisinin toplamı).
+    -- NULL = ölçülmedi (eski satır, atlanan tur; yabanci_yazi boş yanıtta da NULL).
+    yabanci_yazi INTEGER, yeniden_deneme INTEGER, atilan_yanit TEXT,
+    atilan_prompt_eval_count INTEGER, atilan_eval_count INTEGER, atilan_sure_ms REAL,
     UNIQUE (oturum_id, sira)
 );
 CREATE TABLE IF NOT EXISTS olay (
@@ -111,6 +123,24 @@ class Depo:
             self._sutun_ekle("tur", sutun, tanim)
         for sutun in ("sizinti_teknik", "sizinti_gunes_burcu"):
             self._null_kabul_et("tur", sutun)
+        self._sutunlar_ekle("tur", YENIDEN_DENEME_SUTUNLARI)
+
+    def _sutunlar_ekle(self, tablo: str, sutunlar: tuple[tuple[str, str], ...]) -> None:
+        """Eksik sütunları tek işlemde ekler: yarıda kalırsa hiçbiri eklenmez. Eski satırlarda NULL
+        (= ölçülmedi)."""
+        var = {r["name"] for r in self.con.execute(f"PRAGMA table_info({tablo})")}
+        eksik = [(s, t) for s, t in sutunlar if s not in var]
+        if not eksik:
+            return
+        self.con.commit()
+        self.con.execute("BEGIN")
+        try:
+            for sutun, tanim in eksik:
+                self.con.execute(f"ALTER TABLE {tablo} ADD COLUMN {sutun} {tanim}")
+        except BaseException:
+            self.con.rollback()
+            raise
+        self.con.commit()
 
     def _null_kabul_et(self, tablo: str, sutun: str) -> None:
         """Tur 4 veritabanlarında `NOT NULL DEFAULT 0` eklenmiş sayaç sütununu NULL kabul eder hâle

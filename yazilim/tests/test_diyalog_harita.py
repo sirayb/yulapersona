@@ -93,7 +93,8 @@ def test_rol_talimati_harita(hk):
         "burçlardan, gezegenlerden, haritadan ASLA söz etme; bunları bildiğini belli etme. "
         f"Sıradan biri gibi yalnız kendi burcunu bilirsin: sorulursa en fazla \"{GUNES}'yım\" dersin; "
         "gerisini bilmezsin, ilgilenmezsin. Haritanın ayrıntısını (ev, açı, yükselen, sistem adı, "
-        "derece, gezegen konumu) ASLA söyleme. Yalnız Türkçe konuş.")
+        "derece, gezegen konumu) ASLA söyleme. Yalnız Türkçe konuş; Çince ya da başka bir alfabe "
+        "kullanma, yalnız Türkçe harflerle yaz.")
     assert ROL_KARISIKLIGI_NOTU in rol and '"ic"' in rol
     # doğum tarihi/saati isteme girmez, yalnız yaş
     metin = i.metin()

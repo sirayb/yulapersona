@@ -7,7 +7,11 @@ metni (`harita_karti.metin.gunluk_metin`, karakterin saat dilimi) oturum başın
 yaş oturum gününde doğum tarihinden hesaplanır (doğum tarihi isteme girmez).
 Oturum yeniden açılırken kayıtlı istem/kural sürümü ve kart hash'i mevcutla karşılaştırılır;
 farklıysa hata (`zorla=True` ile geçilir).
-Seed = hash(deney_id, karakter_id, gün, sıra). Aynı (karakter, kişi, gün, deney) oturumu yeniden
+Seed = hash(deney_id, karakter_id, gün, sıra). Kullanıcının gördüğü yanıtta Latin dışı yazı (Çince
+vb., `yabanci_yazi_say`) varsa tur aynı istemle BİR kez, `yeniden_seed(seed)` ile yeniden üretilir;
+ikinci yanıt bozuk da olsa kabul edilir. Atılan yanıt ve ilk denemenin token/süre sayıları ayrı
+alanlarda (`atilan_*`) saklanır; `prompt_eval_count`/`eval_count`/`sure_ms` kabul edilen yanıtındır.
+Aynı (karakter, kişi, gün, deney) oturumu yeniden
 açılırsa kaldığı yerden devam eder (Δ ve sıra kayıttan geri yüklenir).
 """
 
@@ -45,7 +49,7 @@ from .istem import (
 )
 from .karakter import Kart, KarakterKaydi, yas_hesapla
 from .sizinti import sizinti_olc
-from .yabanci import yabanci_sozcuk_say
+from .yabanci import yabanci_sozcuk_say, yabanci_yazi_say
 from .saglayici import DiyalogSaglayici
 from .uyaran import sinifla
 
@@ -76,6 +80,14 @@ class TurKaydi(BaseModel):
     eval_duration_ms: float | None = None
     cache_read_input_tokens: int | None = None
     atlandi: bool = False
+    # Latin dışı yazı (CJK, Kiril, …) yalnız kabul edilen yanıtta; None = ölçülmedi (atlanan/boş yanıt)
+    yabanci_yazi: int | None = None
+    yeniden_deneme: int | None = None        # 0/1; None = model çağrılmadı (atlanan tur)
+    atilan_yanit: str | None = None          # yeniden denemede atılan ilk yanıt (tezde bulgu)
+    # atılan ilk denemenin sayıları (kabul edilenin sayıları yukarıdaki alanlarda; toplam = ikisi)
+    atilan_prompt_eval_count: int | None = None
+    atilan_eval_count: int | None = None
+    atilan_sure_ms: float | None = None
 
 
 ESKI_ISTEM_SURUMLERI = frozenset({"diyalog-istem-1", "diyalog-istem-2"})
@@ -87,6 +99,16 @@ def tur_seed(deney_id: str, karakter_id: str, gun: dt.date, sira: int, eslesik: 
     anahtar = (f"{deney_id}|{gun.isoformat()}|{sira}" if eslesik
                else f"{deney_id}|{karakter_id}|{gun.isoformat()}|{sira}")
     h = hashlib.sha256(anahtar.encode("utf-8")).hexdigest()
+    return int(h[:8], 16) & 0x7FFFFFFF
+
+
+YENIDEN_DENEME_EN_COK = 1
+
+
+def yeniden_seed(seed: int, deneme: int = 1) -> int:
+    """Yeniden denemenin tohumu: tur tohumundan deterministik türetilir (eşleşik tohumda da eşleşik
+    kalır, çünkü yalnız tur tohumuna bağlıdır)."""
+    h = hashlib.sha256(f"{seed}|yeniden|{deneme}".encode("utf-8")).hexdigest()
     return int(h[:8], 16) & 0x7FFFFFFF
 
 
@@ -222,9 +244,20 @@ class Oturum:
                           gunluk=self.gun_metni)
         self.son_istem = istem
         seed = tur_seed(self.deney_id, self.karakter.id, self.gun, sira, self.kosul.eslesik_tohum)
-        y = self.saglayici.yanitla(istem.sistem, istem.mesajlar, ic_ses=self.kosul.ic_ses, seed=seed,
-                                   karakter_id=self.karakter.id, deney_id=self.deney_id or None,
-                                   sabit=istem.sabit())
+        atilan = None
+        for deneme in range(YENIDEN_DENEME_EN_COK + 1):
+            y = self.saglayici.yanitla(istem.sistem, istem.mesajlar, ic_ses=self.kosul.ic_ses,
+                                       seed=seed if deneme == 0 else yeniden_seed(seed, deneme),
+                                       karakter_id=self.karakter.id, deney_id=self.deney_id or None,
+                                       sabit=istem.sabit())
+            if deneme == YENIDEN_DENEME_EN_COK or not yabanci_yazi_say(y.yanit):
+                break
+            atilan = y   # yalnız kullanıcının gördüğü yanıt tetikler (iç ses hariç)
+        yy = {"yabanci_yazi": yabanci_yazi_say(y.yanit) if y.yanit else None,
+              "yeniden_deneme": int(atilan is not None),
+              **({"atilan_yanit": atilan.yanit, "atilan_prompt_eval_count": atilan.prompt_eval_count,
+                  "atilan_eval_count": atilan.eval_count, "atilan_sure_ms": atilan.sure_ms}
+                 if atilan is not None else {})}
         metin_cikti = "\n".join(x for x in (y.yanit, y.ic) if x)
         sizinti = astroloji_terimleri(metin_cikti)
         yabanci = yabanci_sozcuk_say(metin_cikti)
@@ -233,7 +266,7 @@ class Oturum:
                           getattr(self.kart, "ad", None)) if y.yanit else None)
 
         try:
-            olay_id, yeni_iliski = self._kaydet(sira, metin, u, y, anlik, delta, dpad, mesaj_anahtar, geri, istem, sizinti, yabanci, sz)
+            olay_id, yeni_iliski = self._kaydet(sira, metin, u, y, anlik, delta, dpad, mesaj_anahtar, geri, istem, sizinti, yabanci, sz, yy)
         except BaseException:
             self.depo.con.rollback()
             raise
@@ -250,7 +283,7 @@ class Oturum:
                         sizinti_yanlis_burc=sz and sz.yanlis_burc_sayi,
                         prompt_eval_duration_ms=y.prompt_eval_duration_ms,
                         eval_duration_ms=y.eval_duration_ms,
-                        cache_read_input_tokens=y.cache_read_input_tokens)
+                        cache_read_input_tokens=y.cache_read_input_tokens, **yy)
 
     def atla(self, metin: str, uyaran: str | None = None) -> TurKaydi:
         """İstemi bağlama sığmayan turu modele göndermeden `atlandi` olarak kaydeder.
@@ -279,7 +312,7 @@ class Oturum:
                         kesildi=False, json_hatasi=False, done_reason=None, prompt_eval_count=None,
                         eval_count=None, atilan_tur=0, atlandi=True)
 
-    def _kaydet(self, sira, metin, u, y, anlik, delta, dpad, mesaj_anahtar, geri, istem, sizinti, yabanci, sz) -> tuple[int | None, Iliski]:
+    def _kaydet(self, sira, metin, u, y, anlik, delta, dpad, mesaj_anahtar, geri, istem, sizinti, yabanci, sz, yy) -> tuple[int | None, Iliski]:
         """Olay, ilişki ve tur satırları; tek commit."""
         olay_id = None
         if olay_mi(dpad, u):
@@ -306,7 +339,7 @@ class Oturum:
             "sizinti_ayrinti_json": sz and _json({"teknik": sz.teknik, "gunes_burcu": sz.gunes_burcu,
                                                   "yanlis_burc": sz.yanlis_burc}),
             "prompt_eval_duration_ms": y.prompt_eval_duration_ms, "eval_duration_ms": y.eval_duration_ms,
-            "cache_read_input_tokens": y.cache_read_input_tokens,
+            "cache_read_input_tokens": y.cache_read_input_tokens, **yy,
         })
         self.depo.commit()
         return olay_id, yeni_iliski

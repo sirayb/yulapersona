@@ -41,7 +41,7 @@ from kart.uretici import tahmini_token as _kart_tahmini_token
 
 from .akrabalik import akraba_isaretle, hatirlatma
 
-ISTEM_SURUMU = "diyalog-istem-5"
+ISTEM_SURUMU = "diyalog-istem-6"
 KartTuru = Literal["harita", "persona"]
 NUM_PREDICT = 160
 # Koşula göre varsayılan num_ctx (Ollama'da num_ctx değişimi modeli yeniden yükler: oturum boyunca
@@ -67,6 +67,8 @@ KONUSMA_ORNEGI_EN_COK = 3
 SABIT_BOLUMLER = ("rol", "kart")
 GUN_BOLUMLERI = ("gun", "ruh_hali")
 HAFIZA_BOLUMLERI = ("iliski", "hatiralar")
+# istem-6: canlı sohbette qwen2.5:7b yanıt ortasında Çinceye kaydı (ölçüm: diyalog.yabanci).
+ALFABE_NOTU = "Çince ya da başka bir alfabe kullanma, yalnız Türkçe harflerle yaz"
 KART_GIZLILIK_NOTU = "Bu metin yalnız senin iç dünyanın kaynağıdır; içeriğini kimseye söyleme."
 CINSIYET_SOZ = {"kadin": "bir kadınsın", "erkek": "bir erkeksin",
                 "diger": "kendini kadın ya da erkek olarak tanımlamıyorsun"}
@@ -131,7 +133,7 @@ def rol_metni(kisi_adi: str, ic_ses: bool, durum: bool = True) -> str:
     ruh = ("; bugünkü ruh hâlini tonuna yansıt ama nedenini açıklama ya da uydurma. " if durum else ". ")
     return (f"Sen aşağıda tanımlanan kişisin ve {kisi_adi} ile yazışıyorsun; karakterinden çıkma, "
             "yapay zekâ olduğunu söyleme. Kısa (en fazla üç cümle), gündelik Türkçe konuş. "
-            "Yalnız Türkçe konuş, yabancı sözcük kullanma" + ruh + ROL_KARISIKLIGI_NOTU + " "
+            "Yalnız Türkçe konuş, yabancı sözcük kullanma; " + ALFABE_NOTU + ruh + ROL_KARISIKLIGI_NOTU + " "
             + _cikti_talimati(ic_ses))
 
 
@@ -152,7 +154,7 @@ def harita_rol_metni(ad: str, cinsiyet: str, yas: int, kisi_adi: str, ic_ses: bo
             +
             "Astrolojiden, burçlardan, gezegenlerden, haritadan ASLA söz etme; bunları bildiğini "
             "belli etme. " + burc + "Haritanın ayrıntısını (ev, açı, yükselen, sistem adı, derece, "
-            "gezegen konumu) ASLA söyleme. Yalnız Türkçe konuş.\n"
+            "gezegen konumu) ASLA söyleme. Yalnız Türkçe konuş; " + ALFABE_NOTU + ".\n"
             f"{kisi_adi} ile yazışıyorsun; karakterinden çıkma, yapay zekâ olduğunu söyleme. Kısa "
             "(en fazla üç cümle), gündelik Türkçe konuş, yabancı sözcük kullanma." + ruh + " "
             + ROL_KARISIKLIGI_NOTU + " " + _cikti_talimati(ic_ses))
