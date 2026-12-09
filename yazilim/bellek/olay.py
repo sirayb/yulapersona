@@ -10,6 +10,8 @@ from pydantic import BaseModel, Field
 from durum.modeller import Uyaran, Vektor, kirp, norm
 from kart.sema import tr_kucuk
 
+from .turkce import ilgi
+
 # Olay sınırı: ‖ΔPAD_anlık‖₂ ≥ OLAY_ESIGI veya uyaran ≠ nötr.
 OLAY_ESIGI = 0.25
 # Önem = clip(0,5·‖ΔPAD‖/ONEM_OLCEK + 0,5·g)
@@ -17,12 +19,14 @@ ONEM_OLCEK = 0.6
 UYARAN_AGIRLIGI: dict[str, float] = {
     "kriz": 1.0, "elestiri": 0.7, "ovgu": 0.6, "gormezden_gelinme": 0.5, "notr": 0.0,
 }
-UYARAN_FIILI: dict[str, str] = {
-    "notr": "seninle konuştu",
-    "ovgu": "seni övdü",
-    "elestiri": "seni eleştirdi",
-    "kriz": "sana kendi durumunu anlattı",
-    "gormezden_gelinme": "seni görmezden geldi",
+# Özette konuşan ve hedef açık yazılır (duman 3: model "fikrin saçma" eleştirisini kendisi yapmış
+# sandı). Kriz: olay konuşanın başından geçti, karakterin değil.
+UYARAN_NITELIGI: dict[str, str] = {
+    "notr": "sohbet",
+    "ovgu": "övgü, sana yönelik",
+    "elestiri": "eleştiri, sana yönelik",
+    "kriz": "{kisi_ilgi} kendi derdi; senin başına gelmedi",
+    "gormezden_gelinme": "seni görmezden geldi, sana yönelik",
 }
 SOZ_SINIRI = 80
 KOK_UZUNLUGU = 5
@@ -68,12 +72,21 @@ def anahtarlar(metin: str) -> list[str]:
     return sorted(kokler)
 
 
-def ozet(gun: dt.date, kisi_adi: str, uyaran: str, metin: str, etiket: str) -> str:
-    """'{gün}: {kişi} {fiil} — {kişi}: "{söz ilk 80 kr}". Sen kendini {etiket} hissettin.'
+def alinti_temizle(metin: str) -> str:
+    """Alıntıyı çerçeveden kaçamayacak hâle getirir (istem enjeksiyonu): satır sonları ve
+    boşluklar tek boşluk; " → ', « » → ‹ ›."""
+    tek = " ".join(metin.split())
+    return tek.replace('"', "'").replace("«", "‹").replace("»", "›")
 
-    Sözün sahibi tırnaktan önce açıkça yazılır: model, kişinin kendi durumunu anlatan sözünü
-    (örn. "Annem hastaneye kaldırıldı") kendi başına gelmiş sanmasın (duman testi bulgusu).
+
+def ozet(gun: dt.date, kisi_adi: str, uyaran: str, metin: str, etiket: str) -> str:
+    """'{gün}: {kişi} sana «{söz ilk 80 kr}» dedi ({nitelik}). Sen kendini {etiket} hissettin.'
+
+    Konuşan (kişi) ve hedef (sen) açıkça yazılır: model, kişinin sözünü kendisi söylemiş ya da
+    kişinin kendi durumunu (örn. "Annem hastaneye kaldırıldı") kendi başına gelmiş sanmasın
+    (duman testi bulguları).
     """
-    soz = " ".join(metin.split())[:SOZ_SINIRI]
-    return (f'{gun.isoformat()}: {kisi_adi} {UYARAN_FIILI[uyaran]} — {kisi_adi}: "{soz}". '
+    soz = alinti_temizle(metin)[:SOZ_SINIRI]
+    nitelik = UYARAN_NITELIGI[uyaran].format(kisi_ilgi=ilgi(kisi_adi))
+    return (f"{gun.isoformat()}: {kisi_adi} sana «{soz}» dedi ({nitelik}). "
             f"Sen kendini {etiket} hissettin.")

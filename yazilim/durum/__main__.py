@@ -2,7 +2,7 @@
 
 gun/takvim: kayıtlı karakterin (veri/karakterler/<id>.json) günlük PAD'i ve katkı dökümü (JSON).
 dagilim: kural tablosu kalibrasyonu — boyut başına ortalama/std, |x| > 0,9 gün oranı ve
-karakterler arası günlük korelasyon. Hedef (tasarım): std 0,2–0,45; |x| > 0,9 gün < %5;
+karakterler arası günlük korelasyon. Hedefler `durum.kurallar` sabitlerinde (STD_HEDEF, UC_ESIK, UC_ORAN_HEDEF);
 korelasyon düşük. Karakter yerine `--ornek N` ile deterministik kurgusal doğum verisi kullanılabilir.
 """
 
@@ -20,12 +20,8 @@ from harita import BirthData, natal_chart
 from harita.__main__ import _date
 
 from .gunluk import gunluk_durum
-from .kurallar import KURAL_SURUMU
+from .kurallar import KURAL_SURUMU, STD_HEDEF, UC_ESIK
 from .soz import pad_sozel
-
-STD_HEDEF = (0.2, 0.45)
-UC_ESIK = 0.9
-UC_ORAN_HEDEF = 0.05
 
 
 def _dogum(karakter_id: str, klasor: str | None) -> BirthData:

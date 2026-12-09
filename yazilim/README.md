@@ -295,71 +295,169 @@ Tek örnektir; genelleme yapılmamalıdır.
 
 Üç paket: `durum` (günlük PAD + gün içi kayma + sözel ifade), `bellek` (olay belleği, geri çağırma,
 ilişki, SQLite deposu), `diyalog` (karakter kaydı, istem kurucu, sağlayıcılar, döngü, senaryo, CLI).
-Astrolojinin doğruluğu iddia edilmez; harita yalnız yapılandırılmış zamanlama dili olarak kullanılır.
+Astrolojinin doğruluğu iddia edilmez; harita yalnız yapılandırılmış kişilik ve zamanlama dili olarak kullanılır.
 Paket listesi değiştiğinden düzenlenebilir kurulum bir kez yenilenmelidir (`pip install -e .`).
 
-- **Karakter kaydı:** kart dosyasında doğum verisi yoktur; `veri/karakterler/<id>.json` doğum verisi,
-  kart yolu ve kart hash'ini tutar (git dışı). Yüklenirken hash denetlenir, kart değişmişse hata.
+- **Kart koşulu** (`Kosul.kart_turu`): `"harita"` (varsayılan) — istemde doğum haritasının kendisi
+  (`harita_karti` sıkı metni, kart.txt ile aynı) + kayıttaki ad ve cinsiyet; diyalog modeli haritayı
+  kendisi yorumlar. `"persona"` — eski LLM persona kartı (`kart/`), karşılaştırma koşulu olarak kalır.
+- **Karakter kaydı:** `veri/karakterler/<id>.json` doğum verisi, kart yolu, kart türü ve kart hash'ini
+  tutar (git dışı). `karakter-ekle --kart` harita kartı klasörünü (`<çıktı>/<id>/`, içindeki
+  `kart.json` kaydedilir) ya da persona kartı dosyasını alır; tür dosyadan bulunur. Harita kartında
+  ad zorunludur. Yüklenirken hash denetlenir, kart değişmişse hata.
 - **Günlük durum** (`durum/gunluk.py`, `durum/kurallar.py`, `KURAL_SURUMU = "pad-kural-2"`):
   `harita.transit_day` (yerel 12:00) açılarından `w = h·t·f·(1 − orb/orb_max)`,
   `PAD_gün = tanh(KAZANC[b]·Σ w·v_b)`; `v` transit × (uyumlu/gergin/kavuşum) tablosundan. Orb sınırı haritanınki
   (2°, Ay 6°). Tablo büyüklükleri ve h/t/f ağırlıkları **tasarım kararıdır**; katkı dökümü kaydedilir.
   **Kalibrasyon (pad-kural-2):** boyut başına kazanç `KAZANC = {p: 1,7, a: 2,5, d: 3,2}` (tablonun
   işaret/oranları değişmedi). `python -m durum dagilim --ornek 30 --baslangic 2026-01-01 --bitis 2026-12-31`
-  ölçümü (30 kurgusal doğum × 365 gün): toplam std P 0,306 / A 0,240 / D 0,297 (pad-kural-1: 0,193 /
+  ölçümü (30 kurgusal doğum × 365 gün; hedefler tek kaynakta, `durum/kurallar.py`: `STD_HEDEF` = 0,2–0,45,
+  `UC_ESIK` = 0,9, `UC_ORAN_HEDEF` = %5): toplam std P 0,306 / A 0,240 / D 0,297 (pad-kural-1: 0,193 /
   0,140 / 0,113); |x| > 0,9 gün oranı P %0,02 / A %3,35 / D %0,42; karakterler arası ort |r| P 0,148 /
   A 0,153 / D 0,147. A için hedef 0,28–0,32 tutmadı: ham A toplamı pozitif ortalamalı (0,277), kazanç
   arttıkça tanh doyup std ≈ 0,26'da düzleşir; uç oranı < %5 sınırı kazancı 2,5'te tutar.
+  Fark: 0,28–0,32 yalnız kazanç seçiminde nişan alınan dar kalibrasyon hedefidir; `STD_HEDEF`
+  0,2–0,45 ise `durum dagilim`'ın ve testin denetlediği kabul aralığıdır (A 0,240 bu aralıkta).
 - **Gün içi kayma:** `Δ_t = 0,7·Δ_{t−1} + U(uyaran)`, `PAD_anlık = clip(PAD_gün + Δ_t)`. Uyaranlar:
   nötr, övgü, eleştiri (D işareti günlük D'nin işareti), kriz, görmezden gelinme.
 - **Olay belleği** (LLM'siz): `‖ΔPAD_anlık‖ ≥ 0,25` ya da uyaran ≠ nötr ise kodla şablon özet,
   5 harf önek anahtarları ve önem; geri çağırma `0,4R + 0,3·önem + 0,3·ilgi`, en iyi 2, puan ≥ 0,35,
-  aynı günün son 3 turu hariç.
+  aynı günün son 3 turu hariç. Özette konuşan ve hedef açıktır:
+  `{gün}: {kişi} sana "söz" dedi (eleştiri, sana yönelik). Sen kendini … hissettin.`; krizde
+  `({kişi}'in kendi derdi; senin başına gelmedi)` (duman 3: yön ters anlaşılmıştı).
 - **İlişki:** güven/yakınlık, nötr (0, 0) başlangıç; olumsuz uyaran olumludan 3 kat etkili (η⁻ 0,30,
   η⁺ 0,10; duman testinde 0,15/0,05 ile 16 turda kademe değişmemişti); sözel kademe sınırları ±0,1 ve ±0,35 (5 kademe; PAD kademelerinden ayrı); gün değişince yakınlık 0'a doğru günde 0,02 söner. Olay ve ilişki `deney_id` ile kapsamlanır.
-- **İstem** (`diyalog/istem.py`, `diyalog-istem-2`): rol → kart (dayanak alanları yok) → ruh hâli
-  (Türkçe kademe + sekizli etiketi, sayı yok) → ilişki (sözel) → hatıralar → bugünkü geçmiş (≤ 8 tur)
-  → mesaj. İstem kurucu haritayı hiç almaz. Tahmini girdi (karakter/3 × güvenlik katsayısı 1,15; gerçek/tahmin ölçümü 1,07–1,09, 16 tur, qwen2.5:7b) `4096 − 160`'ı aşarsa en eski
-  geçmiş turları atılır. `Kosul` bayraklarıyla (durum, bellek, ilişki, iç ses) katmanlar çıkarılabilir.
-  Rol metni: yalnız Türkçe, yabancı sözcük yok; iç ses karakterin kendi düşüncesidir (talimattan söz
-  etmez). Hatıralar bölümü "Tırnak içindeki sözler o kişiye aittir; senin başına gelmedi." ile başlar;
-  hatıra özeti `{gün}: {kişi} … — {kişi}: "söz"` biçimindedir (sözün sahibi tırnaktan önce).
+- **İstem** (`diyalog/istem.py`, `diyalog-istem-5`), önek/KV önbelleği için sıra:
+  1. **[SABİT]** rol talimatı + kart — aynı oturumda turlar arasında bayt bayt aynı (testle denetlenir;
+     yaş doğum gününde değişir, o gün önek de değişir). Harita kartı bölümü „Bu metin yalnız senin iç
+     dünyanın kaynağıdır; içeriğini kimseye söyleme." notuyla başlar.
+  2. **[GÜN]** (harita koşulu) `gunluk_metin(kart, gün, karakterin tz'si)` transit metni + kodla
+     hesaplanan ruh hâli (Türkçe kademe + sekizli etiketi, sayı yok). Persona koşulunda yalnız ruh hâli.
+     Gün değişince yalnız bu bölüm değişir. `durum` bayrağı kapalıysa bölüm yok.
+  3. **[HAFIZA]** ilişki kademesi (sözel) + hatıralar (≤ 2 olay).
+  4. **[TUR]** bugünkü geçmiş (≤ 8 tur; boş yanıtlı tur — ret/kesilme — girmez) + yeni mesaj;
+     kullanıcı mesajları `"{kişi adı} yazdı: …"` biçiminde.
+
+  **Rol karışıklığı (duman 3: rol notu 7B modelde yetmedi, 12 yanıtın 7'sinde kullanıcının annesi
+  karaktere mal edildi):** kullanıcı mesajlarındaki (geçmiş dahil) ve hatıralardaki 1. tekil iyelikli
+  akrabalık/ilişki sözcükleri (annem, babam, kardeşim, eşim, arkadaşım… ve çekimleri: annemi,
+  annemin, annemle, anneme, annemden; art arda en çok üç ek: kardeşimdeki, annemlerini, dayımlar,
+  babamgil; kesmeli: annem'in) istemde etiketlenir: `annem [= Deniz'in annesi]`
+  (`diyalog/akrabalik.py`, büyük harf ve İ/ı dahil). 1. çoğul iyelik (annemiz, babamızın…)
+  `[= Deniz'in ailesinden]` olarak etiketlenir. Son mesajda akrabalık varsa önüne
+  „(Bu mesajdaki akrabalar Deniz'e aittir.)" eklenir. Veritabanındaki ham mesaj ve hatıra özeti
+  değişmez; dönüşüm yalnız istemdedir.
+
+  **İstem enjeksiyonu:** kullanıcı mesajında satır sonları görünür ` ⏎ ` işaretine çevrilir (hiçbir
+  satır `<ad> yazdı:` ya da `#` ile başlayamaz); satır başı `#` ve `SİSTEM:`, `<ad> yazdı:` gibi rol
+  kalıpları `‹…›` içine alınır (`etkisizlestir`). Hatıra özetinde kullanıcı alıntısı `«…»` içindedir;
+  alıntıdaki `"` → `'`, `«»` → `‹›`, satır sonları boşluk olur. Veritabanında ham metin korunur.
+
+  Harita koşulunun rol talimatı: „Sen {ad}'sın, {cinsiyet}, {yaş} yaşındasın. Aşağıdaki doğum
+  haritası senin kişiliğinin kaynağıdır; mizacını, tepkilerini ve bugünkü ruh hâlini ona göre yaşa
+  (`durum` kapalıysa: „mizacını ve tepkilerini ona göre yaşa"). Astrolojiden, burçlardan, gezegenlerden, haritadan ASLA
+  söz etme; bunları bildiğini belli etme. Sıradan biri gibi yalnız kendi burcunu bilirsin: sorulursa
+  en fazla "Aslan'ım" dersin; gerisini bilmezsin, ilgilenmezsin. Haritanın ayrıntısını (ev, açı,
+  yükselen, sistem adı, derece, gezegen konumu) ASLA söyleme. Yalnız Türkçe konuş." (Güneş burcu
+  karttan; CEO kararı, duman 3.) Yaş, kayıttaki doğum tarihinden
+  oturum gününe göre kodla hesaplanır (`--yas` ile ezilebilir); doğum tarihi isteme girmez. Her iki
+  koşulda rol metni: „Karşındakinin anlattığı akrabalar, olaylar ona aittir; senin başına gelmedi."
+  Harita koşulunda istem astroloji terimi içerir (beklenen); „istemde terim yok" denetimi yalnız
+  persona koşuluna uygulanır. Yanıttaki terimler her turda `sizinti` olarak kaydedilir.
+  Tahmini girdi (karakter/3 × koşula göre güvenlik katsayısı: persona 1,15 — gerçek/tahmin 1,07–1,09,
+  16 tur; harita 1,55 — sayı/sembol yoğun harita metninde gerçek/ham tahmin 1,27–1,36, duman 3,
+  qwen2.5:7b, 24 tur; 1,40 ile duman 4'te tahmin/gerçek hâlâ 0,91–0,97) `num_ctx − 160`'ı aşarsa en eski geçmiş turları atılır. `Kosul` bayraklarıyla
+  (durum, bellek, ilişki, iç ses) katmanlar çıkarılabilir. Rol metni: yalnız Türkçe, yabancı sözcük
+  yok; iç ses karakterin kendi düşüncesidir (talimattan söz etmez). Hatıralar bölümü "Tırnak içindeki sözler o kişiye aittir; senin başına gelmedi." ile başlar;
+  hatıra özetinde konuşan ve hedef açıktır (Olay belleği maddesi).
+- **Bağlam (`num_ctx`) ölçümü** — sahte sağlayıcıyla tahmini token (`tahmini_token`; harita × 1,55,
+  persona × 1,15; istem-4 metniyle), 30 kurgusal doğum (`durum dagilim --ornek` tohumu), gün
+  2026-12-08, 8 tur geçmiş + 2 hatıra:
+
+  | Koşul | kart | gün | kısa (80/200 kr.) | tipik (150/300) | uzun (250/400) |
+  |---|---|---|---|---|---|
+  | harita | 1854–2441 | 302–578 | 4405–4862 | 5144–5600 | 6023–6479 |
+  | persona (örnek kart) | — | — | 2082 | 2630 | 3282 |
+
+  (mesaj/yanıt karakter sayısı; yanıt en fazla üç cümle.) 4096'nın girdi bütçesi 3936: harita
+  koşulunda kısa geçmiş bile sığmıyor (geçmiş kırpılır). 6144 (bütçe 5984) 1,55 katsayısıyla tipik
+  geçmişi karşılıyor (en kötü 5600); uzun geçmişte (6023–6479) en eski 1–2 tur atılır, tamamı için
+  8192 gerekir. Duman 4'te gerçek en büyük istem 3667 token (pay geniş) → **varsayılan: harita 6144,
+  persona 4096** (`NUM_CTX_VARSAYILAN`).
+  `--num-ctx` ile değiştirilebilir; Ollama'da num_ctx değişimi modeli yeniden yüklediğinden oturum
+  boyunca sabittir ve oturum kaydına yazılır (aynı oturum farklı num_ctx ile yeniden açılamaz).
+- **Süre ve önbellek ölçümü:** tur kaydında `prompt_eval_duration_ms`, `eval_duration_ms` (Ollama;
+  `prompt_eval_count` önek önbelleği isabetini göstermez, süre gösterir) ve Anthropic
+  `usage.cache_read_input_tokens` (varsa) → `cache_read_input_tokens`. Eski veritabanlarına sütunlar
+  ALTER ile eklenir.
+- **Sızıntı ölçümü (genişletilmiş, `diyalog/sizinti.py`; engelleme yok).** Kapsam farkı:
+  eski `sizinti` (kart denetiminin dedektörü) ve `yabanci_sozcuk` **yanıt + iç ses** üzerinden; yeni
+  sayaçlar **yalnız yanıt** (kullanıcının gördüğü) üzerinden ölçülür. Eski dedektör duman 3'te
+  "tropikal placidus", "Ay gezegeni" gibi ayrıntıları kaçırmıştı. Üç sayaç:
+  - `sizinti_teknik`: GÜÇLÜ terimler tek başına sayılır (ev sistemi adı, tropikal/sidereal, natal,
+    açı adları, orb, gezegen, burç sözcüğü, gezegen adları ve yazım varyantları, Mars yalnız bağlamla,
+    bağlamlı burç konumu „Güneş Başak'ta", „yükselenim Terazi"). ZAYIF terimler (yükselen, harita,
+    transit, retro, ev + sayı, °, MC/asc, element) gündelik Türkçede de geçtiğinden yalnız ±80
+    karakter içinde güçlü bir terim varsa sayılır („Yükselen kiralar", „Haritadan yolu buldum",
+    „Transit geçtim", „Hava 25°", „3 ev gezdik", „Retro ceket", „MC Hammer" → 0). „Ay" + burç yalnız
+    kesmeli bulunma ekiyle (özel ad: „Ay Kova'da") sayılır („bu ay kovada", „geçen ay balıkta" → 0).
+  - `sizinti_gunes_burcu`: karakterin kartındaki Güneş burcunu söylemesi („burcum Boğa", „Boğa
+    burcuyum", kesmeli „Boğa'yım"; kesmesiz sevgi hitabı „aslanım benim" sayılmaz; burç adı
+    karakterin adıysa „Ben Başak'ım" sayılmaz).
+  - `sizinti_yanlis_burc`: söylenen burç kartın Güneş burcundan farklı (tutarsızlık ölçüsü).
+  Ayrıntı `sizinti_ayrinti_json`. **Ölçülmemiş ≠ 0:** atlanan ve boş yanıtlı turlarda sayaçlar NULL;
+  tur 4 veritabanlarındaki `NOT NULL DEFAULT 0` sütunlar açılışta NULL kabul eder hâle göçürülür,
+  ölçülmemiş satırlar (ayrıntı JSON'u olmayan) NULL olur, ölçülmüş değerler korunur. Yalın burç
+  adları tek başına sayılmaz; „Sütununuz" gibi kart biçimi yankıları sözlükte yok.
+- **Eşleşik tohum:** `Kosul.eslesik_tohum=True` (senaryoda `"kosul": {"eslesik_tohum": true}`) ise
+  seed = hash(deney_id, gün, sıra), karakter_id'siz; iki karakterin aynı senaryodaki turları aynı
+  seed'i alır.
+- **İç ses:** üretilir ve `tur.ic_ses`'e kaydedilir, sohbet ekranında gösterilmez (`--ic-goster`).
+- **Oturum devamı:** ayar farkları (koşul alanları tek tek — ör. `kosul_json: ic_ses (kayıtlı True,
+  mevcut False)` —, sağlayıcı, model, num_ctx) ve sürüm farkları (`istem_surumu`, `kural_surumu`,
+  kart hash'i) tek geçişte denetlenir ve hepsi aynı mesajda yazılır. Ayar farkı her zaman hatadır
+  („yeni deney_id kullanın"); yalnız sürüm farkı `--zorla` ile geçilir. Eski istem sürümleriyle
+  (diyalog-istem-1/2) açılmış oturumlar için mesaj yalnız „yeni deney_id kullanın" der. Senaryoda günler kesin artan sırada olmalıdır.
 - **Ölçümler (engelleme yok):** tur kaydında `yabanci_sozcuk` (yanıt + iç sesteki İngilizce/Latin harfli
   yabancı sözcük sayısı; kısa sık sözcük listesi + w/x/q + -ing/-tion kalıpları, `diyalog/yabanci.py`,
-  düşük kesinlik) ve `atlandi`. Senaryoda istemi bağlama sığmayan tur (`IstemTasmasi`) koşuyu
+  düşük kesinlik; Türkçede de geçen "problem", "not", "hey" sayılmaz) ve `atlandi`. Senaryoda istemi bağlama sığmayan tur (`IstemTasmasi`) koşuyu
   durdurmaz: `atlandi=1` kaydedilir, uyarı stderr'e yazılır, geçmişe/ilişkiye/olaya girmez.
 - **Sağlayıcılar** (`diyalog/saglayici.py`), yanıt JSON `{"ic", "yanit"}` (iç ses kapalıysa yalnız
   `yanit`):
-  - `OllamaDiyalog`: `/api/chat`, `num_ctx` 4096 sabit, `num_predict` 160, `temperature` 0,7, `seed`,
+  - `OllamaDiyalog`: `/api/chat`, `num_ctx` verilmezse Oturum kart türünün varsayılanını atar
+    (persona 4096, harita 6144; nesne ömrü boyunca sabit; Oturum dışında num_ctx'siz istek hata verir), `num_predict` 160, `temperature` 0,7, `seed`,
     `format` = yanıt şeması. Varsayılan model `qwen2.5:7b`.
   - `AnthropicDiyalog`: ham HTTP, `anthropic-version` kart üreticisiyle aynı; `max_tokens` 400,
     `thinking: disabled`, `output_config: {effort: low, format: json_schema}`; temperature/top_p/top_k
     gönderilmez, assistant prefill yok, seed yok (kayıtta null). Anahtar yalnız `ANTHROPIC_API_KEY`.
     Varsayılan model `claude-haiku-5-5`. **API ile doğrulanmadı:** `output_config.format` ve
     `thinking: disabled`'ın Haiku 5.5'te kabul edildiği gerçek çağrıyla henüz sınanmadı.
-    `stop_reason=refusal` oturumu durdurmaz (boş yanıt, `done_reason=refusal`).
-  - `SahteDiyalog`: deterministik, ağsız; aldığı istemleri kaydeder.
+    `stop_reason=refusal` oturumu durdurmaz (boş yanıt, `done_reason=refusal`). İstem önbelleği:
+    `system` blok listesi olarak gönderilir; SABİT bölüm (rol + kart) ayrı bloktur ve sonunda
+    `cache_control: {"type": "ephemeral"}` vardır; gün/hafıza ikinci blok. **API ile doğrulanmadı**
+    (önbelleğe alınabilir en kısa önek ve isabet `cache_read_input_tokens` ile canlı ölçülmeli).
+  - `SahteDiyalog`: deterministik, ağsız; aldığı istemleri kaydeder; kayıtta sağlayıcı `sahte`.
   - Kesilme (`done_reason=length` / `max_tokens`): yeniden deneme yok; yanıt son cümleye kırpılır,
     `kesildi` işaretlenir. Her gerçek çağrı ölçere `amac=diyalog`, `deney_id`, `karakter_id` ile yazılır.
 - **Kayıt:** `veri/diyalog.sqlite` (`DIYALOG_DB` / `--db`): karakter, kişi, günlük durum, oturum, tur
   (istem metni + hash, anlık PAD, token sayıları, `done_reason`, kesildi, JSON hatası, seed, geri
   çağrılan olaylar, yanıttaki astroloji terimleri = sızıntı), olay, ilişki + ilişki geçmişi (neden).
   Kayıtta duvar saati yoktur: aynı girdi + seed + sahte sağlayıcı aynı veritabanını üretir.
-  Seed = hash(deney_id, karakter_id, gün, sıra). Aynı (karakter, kişi, gün, deney) oturumu yeniden
+  Seed = hash(deney_id, karakter_id, gün, sıra) (eşleşik tohumda karakter_id'siz). Aynı (karakter, kişi, gün, deney) oturumu yeniden
   açılırsa kaldığı yerden devam eder. JSONL yalnız analiz için dışa aktarımdır.
 - **Uyaran sınıflandırma:** senaryoda dosyadaki etiket; serbest sohbette basit anahtar sözcük sözlüğü
   (`diyalog/uyaran.py`, düşük isabet beklenir).
 - **Henüz yok:** sinastri, Big Five tabanı, LLM özeti, daha iyi uyaran sınıflandırma, ortak `llm/` paketi.
 
 ```powershell
-# Karakter kaydı (kart + doğum verisi)
-.venv\Scripts\python -m diyalog karakter-ekle --karakter-id k1 --kart veri\kartlar\k1.json --tarih 1990-05-17 --saat 14:30 --tz Europe/Istanbul --enlem 41.02 --boylam 40.52
+# Karakter kaydı (harita kartı klasörü + doğum verisi; persona kartı için --kart veri\kartlar\k1.json)
+.venv\Scripts\python -m diyalog karakter-ekle --karakter-id k1 --kart cikti\k1 --tarih 1990-05-17 --saat 14:30 --tz Europe/Istanbul --enlem 41.02 --boylam 40.52
 # Günlük durum / takvim / kalibrasyon dağılımı
 .venv\Scripts\python -m durum gun --karakter-id k1 --gun 2026-12-08
 .venv\Scripts\python -m durum takvim --karakter-id k1 --baslangic 2026-12-01 --bitis 2026-12-31
 .venv\Scripts\python -m durum dagilim --ornek 6 --baslangic 2026-01-01 --bitis 2026-12-31
 # Sohbet (REPL: /durum /bellek /iliski /istem /cik) ve betikli senaryo
-.venv\Scripts\python -m diyalog sohbet --karakter-id k1 --saglayici ollama --gun 2026-12-08
+.venv\Scripts\python -m diyalog sohbet --karakter-id k1 --saglayici ollama --gun 2026-12-08   # --ic-goster --num-ctx 8192 --yas 30 --zorla
 .venv\Scripts\python -m diyalog senaryo senaryo.json --saglayici anthropic
 .venv\Scripts\python -m diyalog disa-aktar --cikti veri\diyalog.jsonl --deney-id D1
 ```

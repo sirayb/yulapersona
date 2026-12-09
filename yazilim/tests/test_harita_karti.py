@@ -432,17 +432,17 @@ def test_toplu_ezme_yalniz_uzerine_yaz_ile(tmp_path):
 
 
 def test_toplu_ad_ve_yer_sutunu(tmp_path):
-    rows = [{**ROWS[0], "ad": "Tuna", "yer": "Greenwich"}]
+    rows = [{**ROWS[0], "ad": "Deniz", "yer": "Greenwich"}]
     jin = tmp_path / "l.json"
     jin.write_text(json.dumps(rows), encoding="utf-8")
     toplu_uret(jin, tmp_path / "o", dogum_yaz=True)
     data = json.loads((tmp_path / "o/k1/kart.json").read_text(encoding="utf-8"))
-    assert data["ad"] == "Tuna" and data["dogum"]["place_name"] == "Greenwich"
+    assert data["ad"] == "Deniz" and data["dogum"]["place_name"] == "Greenwich"
     h = (tmp_path / "o/k1/kart.html").read_text(encoding="utf-8")
-    assert "Doğum haritası — Tuna" in h and "Greenwich" in h and "01.01.2000" in h
-    assert "ad Tuna" in (tmp_path / "o/k1/kart.txt").read_text(encoding="utf-8")
-    assert "Doğum haritası — Tuna" in (tmp_path / "o/index.html").read_text(encoding="utf-8") \
-        or ">Tuna<" in (tmp_path / "o/index.html").read_text(encoding="utf-8")
+    assert "Doğum haritası — Deniz" in h and "Greenwich" in h and "01.01.2000" in h
+    assert "ad Deniz" in (tmp_path / "o/k1/kart.txt").read_text(encoding="utf-8")
+    assert "Doğum haritası — Deniz" in (tmp_path / "o/index.html").read_text(encoding="utf-8") \
+        or ">Deniz<" in (tmp_path / "o/index.html").read_text(encoding="utf-8")
 
 
 def test_saat_24_reddedilir(tmp_path):
@@ -494,8 +494,8 @@ def test_cli_uret_klasor(tmp_path, capsys):
             "--cikti-klasoru", str(tmp_path)]
     assert cli(args) == 2                                  # var olan kart: hata
     assert "uzerine-yaz" in capsys.readouterr().err
-    assert cli(args + ["--uzerine-yaz", "--ad", "Eray"]) == 0
-    assert json.loads((d / "kart.json").read_text(encoding="utf-8"))["ad"] == "Eray"
+    assert cli(args + ["--uzerine-yaz", "--ad", "Umut"]) == 0
+    assert json.loads((d / "kart.json").read_text(encoding="utf-8"))["ad"] == "Umut"
 
 
 def test_cli_cikti_yoksa_hata():

@@ -40,7 +40,8 @@ def test_anahtarlar_durak_ve_onek():
 def test_ozet_bicimi():
     uzun = "a" * 100
     o = ozet(GUN, "Deniz", "elestiri", uzun, "öfkeli")
-    assert o == f'2026-12-08: Deniz seni eleştirdi — Deniz: "{"a" * 80}". Sen kendini öfkeli hissettin.'
+    assert o == (f'2026-12-08: Deniz sana «{"a" * 80}» dedi (eleştiri, sana yönelik). '
+                 "Sen kendini öfkeli hissettin.")
 
 
 # ---------------------------------------------------------------- geri çağırma
@@ -117,12 +118,19 @@ def test_depo_olay_ve_iliski_kapsam(tmp_path):
 
 def test_kriz_ozeti_konusanin_adi_tirnaktan_once():
     o = ozet(GUN, "Deniz", "kriz", "Annem bu sabah hastaneye kaldırıldı", "kaygılı")
-    assert o == ('2026-12-08: Deniz sana kendi durumunu anlattı — Deniz: "Annem bu sabah hastaneye '
-                 'kaldırıldı". Sen kendini kaygılı hissettin.')
-    assert o.index("Deniz:") < o.index('"')
+    assert o == ('2026-12-08: Deniz sana «Annem bu sabah hastaneye kaldırıldı» dedi '
+                 "(Deniz'in kendi derdi; senin başına gelmedi). Sen kendini kaygılı hissettin.")
+    assert o.index("Deniz sana") < o.index("«")
     for u in ("notr", "ovgu", "elestiri", "gormezden_gelinme"):
         s = ozet(GUN, "Deniz", u, "söz", "rahat")
-        assert s.index('Deniz: "söz"') > s.index(" — ")
+        assert s.startswith('2026-12-08: Deniz sana «söz» dedi (')
+
+
+def test_hatira_yonu_konusan_ve_hedef_acik():
+    """Duman 3: "Bu fikrin saçma" eleştirisini Deniz yaptı, karakter değil; hedef karakter."""
+    o = ozet(GUN, "Deniz", "elestiri", "Bu fikrin saçma, hiç mantıklı değil.", "öfkeli")
+    assert 'Deniz sana «Bu fikrin saçma, hiç mantıklı değil.» dedi (eleştiri, sana yönelik)' in o
+    assert "Ayşe'nin kendi derdi" in ozet(GUN, "Ayşe", "kriz", "Babam hasta", "kaygılı")
 
 
 def test_iliski_eta_ve_asimetri():

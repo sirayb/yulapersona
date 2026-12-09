@@ -2,6 +2,9 @@
 
 Ana kayıt SQLite (vars. yazilim/veri/diyalog.sqlite; DIYALOG_DB ya da --db). JSONL yalnız analiz
 için dışa aktarımdır. Sohbet komutları: /durum /bellek /iliski /istem /cik
+
+İç ses üretilir ve kaydedilir ama sohbet ekranında gösterilmez (`--ic-goster` ile gösterilir).
+`--num-ctx` verilmezse kart türünün varsayılanı kullanılır; oturum boyunca sabittir.
 """
 
 from __future__ import annotations
@@ -22,10 +25,22 @@ from harita.models import BirthData
 from kart.uretici import SaglayiciHatasi
 
 from .dongu import Oturum
-from .istem import IstemTasmasi, Kosul
+from .istem import NUM_PREDICT, IstemTasmasi, Kosul, varsayilan_num_ctx
 from .karakter import karakter_ekle, karakter_yukle
 from .saglayici import saglayici_olustur
 from .senaryo import senaryo_calistir, senaryo_oku
+
+
+def _num_ctx(deger: str) -> int:
+    """--num-ctx: çıktı payından (num_predict) büyük pozitif tam sayı; 0/negatif sessizce
+    varsayılana dönmez, hata verir."""
+    try:
+        n = int(deger)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"tam sayı olmalı: {deger!r}") from None
+    if n <= NUM_PREDICT:
+        raise argparse.ArgumentTypeError(f"{n} geçersiz; {NUM_PREDICT}'den büyük pozitif tam sayı olmalı")
+    return n
 
 
 def _saglayici_args(p: argparse.ArgumentParser) -> None:
@@ -35,6 +50,12 @@ def _saglayici_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--url", default=None, help="Ollama adresi (vars. http://localhost:11434)")
     p.add_argument("--db", default=None, help="diyalog SQLite (vars. veri/diyalog.sqlite)")
     p.add_argument("--klasor", default=None, help="karakter kayıt klasörü (vars. veri/karakterler)")
+    p.add_argument("--num-ctx", type=_num_ctx, default=None,
+                   help="Ollama/sahte bağlam boyu (vars. kart türüne göre; oturum boyunca sabit)")
+    p.add_argument("--yas", type=int, default=None,
+                   help="yaş (vars. karakter kaydındaki doğum tarihinden oturum gününe göre)")
+    p.add_argument("--zorla", action="store_true",
+                   help="kayıtlı oturumun istem/kural sürümü ya da kart hash'i farklıysa yine de devam et")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -43,7 +64,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     k = alt.add_parser("karakter-ekle", help="doğum verisi + kart dosyasıyla karakter kaydı oluştur")
     k.add_argument("--karakter-id", required=True)
-    k.add_argument("--kart", type=Path, required=True, help="kart dosyası (kart uret çıktısı)")
+    k.add_argument("--kart", type=Path, required=True,
+                   help="harita kartı klasörü ya da kart.json (harita_karti); ya da persona kartı "
+                        "(kart uret çıktısı). Tür dosyadan bulunur")
     _add_birth_args(k)
     k.add_argument("--klasor", default=None)
     k.add_argument("--uzerine-yaz", action="store_true")
@@ -56,6 +79,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--deney-id", default="sohbet")
     for ad in ("durum", "bellek", "iliski", "ic-ses"):
         s.add_argument(f"--{ad}-yok", action="store_true", help=f"istemden {ad} katmanını çıkar")
+    s.add_argument("--ic-goster", action="store_true", help="iç sesi ekranda göster (kayıt her durumda)")
     _saglayici_args(s)
 
     c = alt.add_parser("senaryo", help="betikli senaryo dosyasını çalıştır (kaldığı yerden devam eder)")
@@ -69,18 +93,23 @@ def build_parser() -> argparse.ArgumentParser:
     return ap
 
 
-def _saglayici(a: argparse.Namespace):
+def _saglayici(a: argparse.Namespace, kart_turu: str):
     kw = {"url": a.url} if a.url and a.saglayici == "ollama" else {}
+    if a.saglayici in ("ollama", "sahte"):
+        kw["num_ctx"] = a.num_ctx if a.num_ctx is not None else varsayilan_num_ctx(kart_turu)
+    elif a.num_ctx is not None:
+        raise ValueError("--num-ctx yalnız ollama/sahte sağlayıcıda geçerli")
     return saglayici_olustur(a.saglayici, a.model, **kw)
 
 
 def _sohbet(a: argparse.Namespace) -> int:
     kayit, kart = karakter_yukle(a.karakter_id, a.klasor)
-    kosul = Kosul(durum=not a.durum_yok, bellek=not a.bellek_yok, iliski=not a.iliski_yok,
-                  ic_ses=not a.ic_ses_yok)
+    kosul = Kosul(kart_turu=kayit.kart_turu, durum=not a.durum_yok, bellek=not a.bellek_yok,
+                  iliski=not a.iliski_yok, ic_ses=not a.ic_ses_yok)
     with Depo(a.db) as depo:
-        o = Oturum(depo, kayit, kart, a.kisi_id, a.gun or dt.date.today(), _saglayici(a), kosul=kosul,
-                   deney_id=a.deney_id, kisi_adi=a.kisi_adi)
+        o = Oturum(depo, kayit, kart, a.kisi_id, a.gun or dt.date.today(),
+                   _saglayici(a, kayit.kart_turu), kosul=kosul, deney_id=a.deney_id,
+                   kisi_adi=a.kisi_adi, yas=a.yas, zorla=a.zorla)
         print(f"Oturum {o.oturum_id} | {kayit.id} ↔ {o.kisi_adi} | {o.gun} | {o.saglayici.saglayici}:"
               f"{o.saglayici.model} | kayıtlı tur: {o.sira}. Çıkış: /cik")
         while True:
@@ -113,7 +142,7 @@ def _sohbet(a: argparse.Namespace) -> int:
                 print(f"Hata: {e}", file=sys.stderr)
                 continue
             ek = " [kesildi]" if t.kesildi else ""
-            if t.ic_ses:
+            if t.ic_ses and a.ic_goster:
                 print(f"  (iç: {t.ic_ses})")
             print(f"{kayit.id}: {t.yanit}{ek}   [{t.uyaran}]")
     return 0
@@ -129,18 +158,20 @@ def main(argv: list[str] | None = None) -> int:
             dogum = BirthData(date=a.tarih, time=a.saat, tz=a.tz, latitude=a.enlem, longitude=a.boylam,
                               place_name=a.yer, fold=a.fold)
             k = karakter_ekle(a.karakter_id, dogum, a.kart, a.klasor, uzerine_yaz=a.uzerine_yaz)
-            print(f"karakter kaydedildi: {k.id} (kart hash {k.kart_hash[:12]})")
+            print(f"karakter kaydedildi: {k.id} ({k.kart_turu} kartı, hash {k.kart_hash[:12]})")
             return 0
         if a.komut == "sohbet":
             return _sohbet(a)
         if a.komut == "senaryo":
             senaryo = senaryo_oku(a.dosya)
+            if a.yas is not None:
+                senaryo.yas = a.yas
             with Depo(a.db) as depo:
                 def yaz(gun, t):
                     ek = " [kesildi]" if t.kesildi else (" [atlandı]" if t.atlandi else "")
                     print(f"{gun} #{t.sira} [{t.uyaran}] {t.kullanici_metni!r} → {t.yanit!r}{ek}")
-                turlar = senaryo_calistir(senaryo, depo, _saglayici(a), karakter_klasoru=a.klasor,
-                                          her_tur=yaz)
+                turlar = senaryo_calistir(senaryo, depo, _saglayici(a, senaryo.kosul.kart_turu),
+                                          karakter_klasoru=a.klasor, her_tur=yaz, zorla=a.zorla)
             print(f"tamam: {len(turlar)} yeni tur")
             return 0
         if a.komut == "disa-aktar":

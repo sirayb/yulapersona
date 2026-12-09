@@ -37,7 +37,7 @@ from kart.uretici import (
 )
 from olcer import olc
 
-from .istem import NUM_CTX, NUM_PREDICT
+from .istem import NUM_PREDICT
 
 AMAC = "diyalog"
 SICAKLIK = 0.7
@@ -57,6 +57,13 @@ class DiyalogYaniti:
     eval_count: int | None = None
     sure_ms: float | None = None
     seed: int | None = None
+    prompt_eval_duration_ms: float | None = None  # Ollama: önek önbelleği isabetinde düşer
+    eval_duration_ms: float | None = None
+    cache_read_input_tokens: int | None = None    # Anthropic usage (varsa)
+
+
+def _ns_ms(x: Any) -> float | None:
+    return x / 1_000_000 if isinstance(x, (int, float)) else None
 
 
 class DiyalogSaglayici(Protocol):
@@ -66,7 +73,7 @@ class DiyalogSaglayici(Protocol):
 
     def yanitla(self, sistem: str, mesajlar: list[dict[str, str]], *, ic_ses: bool = True,
                 seed: int | None = None, karakter_id: str | None = None,
-                deney_id: str | None = None) -> DiyalogYaniti: ...
+                deney_id: str | None = None, sabit: str | None = None) -> DiyalogYaniti: ...
 
 
 def yanit_semasi(ic_ses: bool) -> dict[str, Any]:
@@ -124,21 +131,39 @@ def yanit_ayristir(ham: str, ic_ses: bool, kesildi: bool = False) -> tuple[str, 
     return yanit.strip(), (ic.strip() if ic is not None else None), json_hatasi
 
 
+def _num_ctx_denetle(num_ctx: int | None) -> None:
+    if num_ctx is None:  # Oturum kart türünün varsayılanını atar (persona 4096, harita 6144)
+        return
+    if not isinstance(num_ctx, int) or isinstance(num_ctx, bool) or num_ctx <= NUM_PREDICT:
+        raise ValueError(f"num_ctx {num_ctx!r} geçersiz (> {NUM_PREDICT} tam sayı olmalı)")
+
+
 # ---------------------------------------------------------------- Ollama
 
 @dataclass
 class OllamaDiyalog:
-    """Yerel Ollama `/api/chat` (stream=false); num_ctx 4096 SABİT, num_predict 160."""
+    """Yerel Ollama `/api/chat` (stream=false); num_predict 160.
+
+    `num_ctx` nesne ömrü boyunca sabittir (Ollama'da değişimi modeli yeniden yükler). Verilmezse
+    (None) Oturum kart türünün varsayılanını atar (persona 4096, harita 6144); CLI `--num-ctx`.
+    """
 
     model: str = VARSAYILAN_MODELLER["ollama"]
     url: str = "http://localhost:11434"
     zaman_asimi: float = 600
     db: Path | str | None = None
+    num_ctx: int | None = None
     saglayici: str = field(default="ollama", init=False)
-    num_ctx: int = field(default=NUM_CTX, init=False)
+    baglam_ayarli: bool = field(default=True, init=False)
+
+    def __post_init__(self) -> None:
+        _num_ctx_denetle(self.num_ctx)
 
     def istek_govdesi(self, sistem: str, mesajlar: list[dict[str, str]], *, ic_ses: bool = True,
                       seed: int | None = None) -> dict[str, Any]:
+        if self.num_ctx is None:
+            raise ValueError("num_ctx belirlenmedi: OllamaDiyalog(num_ctx=…) verin ya da Oturum'un "
+                             "kart türüne göre atamasına bırakın")
         secenek: dict[str, Any] = {"num_ctx": self.num_ctx, "num_predict": NUM_PREDICT,
                                    "temperature": SICAKLIK}
         if seed is not None:
@@ -152,7 +177,7 @@ class OllamaDiyalog:
         }
 
     def yanitla(self, sistem, mesajlar, *, ic_ses=True, seed=None, karakter_id=None,
-                deney_id=None) -> DiyalogYaniti:
+                deney_id=None, sabit=None) -> DiyalogYaniti:
         istek = urllib.request.Request(
             self.url.rstrip("/") + "/api/chat",
             data=json.dumps(self.istek_govdesi(sistem, mesajlar, ic_ses=ic_ses, seed=seed)).encode("utf-8"),
@@ -180,10 +205,24 @@ class OllamaDiyalog:
         return DiyalogYaniti(
             yanit=cevap, ic=ic, ham=metin, done_reason=bitis, kesildi=kesildi, json_hatasi=json_hatasi,
             prompt_eval_count=yanit.get("prompt_eval_count"), eval_count=yanit.get("eval_count"),
-            sure_ms=sure_ns / 1_000_000 if isinstance(sure_ns, (int, float)) else None, seed=seed)
+            sure_ms=_ns_ms(sure_ns), seed=seed,
+            prompt_eval_duration_ms=_ns_ms(yanit.get("prompt_eval_duration")),
+            eval_duration_ms=_ns_ms(yanit.get("eval_duration")))
 
 
 # ---------------------------------------------------------------- Anthropic
+
+def sistem_bloklari(sistem: str, sabit: str | None = None) -> list[dict[str, Any]]:
+    """Anthropic `system` blok listesi. `sabit` (rol + kart) sistemin öneki ise ayrı blok olur ve
+    sonuna `cache_control: ephemeral` konur (istem önbelleği); kalan (gün, hafıza) ayrı blok.
+    API ile doğrulanmadı."""
+    if sabit and sistem.startswith(sabit) and len(sabit) < len(sistem):
+        return [{"type": "text", "text": sabit, "cache_control": {"type": "ephemeral"}},
+                {"type": "text", "text": sistem[len(sabit):].lstrip("\n")}]
+    if sabit and sistem == sabit:
+        return [{"type": "text", "text": sistem, "cache_control": {"type": "ephemeral"}}]
+    return [{"type": "text", "text": sistem}]
+
 
 @dataclass
 class AnthropicDiyalog:
@@ -213,11 +252,11 @@ class AnthropicDiyalog:
         return anahtar
 
     def istek_govdesi(self, sistem: str, mesajlar: list[dict[str, str]], *,
-                      ic_ses: bool = True) -> dict[str, Any]:
+                      ic_ses: bool = True, sabit: str | None = None) -> dict[str, Any]:
         return {
             "model": self.model,
             "max_tokens": self.max_tokens,
-            "system": sistem,
+            "system": sistem_bloklari(sistem, sabit),
             "messages": list(mesajlar),
             "thinking": {"type": "disabled"},
             "output_config": {"effort": self.effort,
@@ -225,11 +264,11 @@ class AnthropicDiyalog:
         }
 
     def yanitla(self, sistem, mesajlar, *, ic_ses=True, seed=None, karakter_id=None,
-                deney_id=None) -> DiyalogYaniti:
+                deney_id=None, sabit=None) -> DiyalogYaniti:
         anahtar = self._anahtar()
         istek = urllib.request.Request(
             self.url,
-            data=json.dumps(self.istek_govdesi(sistem, mesajlar, ic_ses=ic_ses)).encode("utf-8"),
+            data=json.dumps(self.istek_govdesi(sistem, mesajlar, ic_ses=ic_ses, sabit=sabit)).encode("utf-8"),
             headers={"Content-Type": "application/json", "x-api-key": anahtar,
                      "anthropic-version": ANTHROPIC_SURUM},
             method="POST",
@@ -256,7 +295,8 @@ class AnthropicDiyalog:
         usage = yanit.get("usage") or {}
         bitis = yanit.get("stop_reason")
         ortak = dict(ham=metin, done_reason=bitis, prompt_eval_count=usage.get("input_tokens"),
-                     eval_count=usage.get("output_tokens"), sure_ms=sure_ms, seed=None)
+                     eval_count=usage.get("output_tokens"), sure_ms=sure_ms, seed=None,
+                     cache_read_input_tokens=usage.get("cache_read_input_tokens"))
         if bitis == "refusal":  # oturum durmaz; boş yanıt + done_reason=refusal kaydedilir
             return DiyalogYaniti(yanit="", ic=None, **ortak)
         kesildi = bitis == "max_tokens"
@@ -277,12 +317,16 @@ class SahteDiyalog:
     model: str = VARSAYILAN_MODELLER["sahte"]
     yanitlar: list[str] = field(default_factory=list)
     done_reason: str = "stop"
-    saglayici: str = field(default="diger", init=False)
-    num_ctx: int = field(default=NUM_CTX, init=False)
+    num_ctx: int | None = None
+    saglayici: str = field(default="sahte", init=False)
+    baglam_ayarli: bool = field(default=True, init=False)
     istemler: list[dict[str, Any]] = field(default_factory=list, init=False)
 
+    def __post_init__(self) -> None:
+        _num_ctx_denetle(self.num_ctx)
+
     def yanitla(self, sistem, mesajlar, *, ic_ses=True, seed=None, karakter_id=None,
-                deney_id=None) -> DiyalogYaniti:
+                deney_id=None, sabit=None) -> DiyalogYaniti:
         self.istemler.append({"sistem": sistem, "mesajlar": [dict(m) for m in mesajlar],
                               "ic_ses": ic_ses, "seed": seed, "karakter_id": karakter_id,
                               "deney_id": deney_id})

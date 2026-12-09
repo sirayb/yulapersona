@@ -73,14 +73,18 @@ def test_yanit_ayristir_ve_kesik_kurtarma():
 # ---------------------------------------------------------------- Ollama
 
 def test_ollama_govde():
-    g = OllamaDiyalog().istek_govdesi(SISTEM, MESAJLAR, ic_ses=True, seed=42)
+    g = OllamaDiyalog(num_ctx=6144).istek_govdesi(SISTEM, MESAJLAR, ic_ses=True, seed=42)
     assert g["model"] == "qwen2.5:7b" and g["stream"] is False
-    assert g["options"] == {"num_ctx": 4096, "num_predict": 160, "temperature": 0.7, "seed": 42}
+    assert g["options"] == {"num_ctx": 6144, "num_predict": 160, "temperature": 0.7, "seed": 42}
     assert g["format"] == yanit_semasi(True)
     assert g["messages"][0] == {"role": "system", "content": SISTEM} and g["messages"][1:] == MESAJLAR
-    assert OllamaDiyalog().istek_govdesi(SISTEM, MESAJLAR, ic_ses=False)["format"] == yanit_semasi(False)
-    with pytest.raises(TypeError):
-        OllamaDiyalog(num_ctx=8192)  # sabit
+    assert OllamaDiyalog(num_ctx=6144).istek_govdesi(SISTEM, MESAJLAR, ic_ses=False)["format"] == yanit_semasi(False)
+    with pytest.raises(ValueError, match="num_ctx belirlenmedi"):  # varsayılan yok: Oturum atar
+        OllamaDiyalog().istek_govdesi(SISTEM, MESAJLAR)
+    assert OllamaDiyalog(num_ctx=4096).istek_govdesi(SISTEM, MESAJLAR)["options"]["num_ctx"] == 4096
+    for kotu in (0, 160, "8192"):
+        with pytest.raises(ValueError):
+            OllamaDiyalog(num_ctx=kotu)
 
 
 def test_ollama_yanitla_olcer(monkeypatch, _gecici_db):
@@ -89,7 +93,7 @@ def test_ollama_yanitla_olcer(monkeypatch, _gecici_db):
         "model": "qwen2.5:7b", "done": True, "done_reason": "stop",
         "message": {"role": "assistant", "content": '{"ic": "Sakin olmalıyım.", "yanit": "Merhaba!"}'},
         "prompt_eval_count": 1200, "eval_count": 35, "total_duration": 2_500_000_000}, yakala)
-    y = OllamaDiyalog().yanitla(SISTEM, MESAJLAR, seed=7, karakter_id="k1", deney_id="D1")
+    y = OllamaDiyalog(num_ctx=4096).yanitla(SISTEM, MESAJLAR, seed=7, karakter_id="k1", deney_id="D1")
     assert (y.yanit, y.ic, y.kesildi, y.json_hatasi) == ("Merhaba!", "Sakin olmalıyım.", False, False)
     assert (y.prompt_eval_count, y.eval_count, y.sure_ms, y.seed) == (1200, 35, 2500.0, 7)
     assert yakala[0].full_url == "http://localhost:11434/api/chat"
@@ -105,7 +109,7 @@ def test_ollama_kesildi(monkeypatch):
         "model": "q", "done": True, "done_reason": "length",
         "message": {"content": '{"ic": "Hm.", "yanit": "Tamam, anladım. Şimdi şunu söyleyeyim ki'},
         "prompt_eval_count": 10, "eval_count": 160}, [])
-    y = OllamaDiyalog().yanitla(SISTEM, MESAJLAR)
+    y = OllamaDiyalog(num_ctx=4096).yanitla(SISTEM, MESAJLAR)
     assert y.kesildi and y.done_reason == "length" and y.yanit == "Tamam, anladım."
 
 
@@ -114,7 +118,7 @@ def test_ollama_http_hatasi_olcere_basarisiz(monkeypatch, _gecici_db):
         raise urllib.error.HTTPError(istek.full_url, 500, "x", {}, io.BytesIO(b'{"error":"model yok"}'))
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
     with pytest.raises(SaglayiciHatasi, match="HTTP 500: model yok"):
-        OllamaDiyalog().yanitla(SISTEM, MESAJLAR, karakter_id="k1")
+        OllamaDiyalog(num_ctx=4096).yanitla(SISTEM, MESAJLAR, karakter_id="k1")
     [r] = satirlar(_gecici_db)
     assert r["amac"] == "diyalog" and r["basari"] == 0
 
@@ -129,7 +133,7 @@ def test_anthropic_govde():
     assert g["thinking"] == {"type": "disabled"}
     assert g["output_config"] == {"effort": "low",
                                   "format": {"type": "json_schema", "schema": yanit_semasi(True)}}
-    assert g["system"] == SISTEM and g["messages"] == MESAJLAR
+    assert g["system"] == [{"type": "text", "text": SISTEM}] and g["messages"] == MESAJLAR
     assert g["messages"][-1]["role"] == "user"  # assistant prefill yok
     assert AnthropicDiyalog().istek_govdesi(SISTEM, MESAJLAR, ic_ses=False)["output_config"]["format"][
         "schema"] == yanit_semasi(False)

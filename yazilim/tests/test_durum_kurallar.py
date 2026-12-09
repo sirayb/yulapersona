@@ -188,8 +188,10 @@ def test_kazanc_boyut_basina_uygulanir():
 def test_kalibrasyon_dagilimi_hedefte():
     # Küçük örnek (kurgusal doğum, 120 gün): std hedef aralığında, uç gün oranı < %5.
     from durum.__main__ import dagilim, ornek_dogumlar
+    from durum.kurallar import STD_HEDEF, UC_ORAN_HEDEF
 
     r = dagilim(ornek_dogumlar(6), [dt.date(2026, 1, 1) + dt.timedelta(days=i) for i in range(120)])
     for b in "pad":
-        assert 0.2 <= r["toplam"][b]["std"] <= 0.45, (b, r["toplam"][b])
-        assert r["toplam"][b]["uc_oran"] < 0.05, (b, r["toplam"][b])
+        assert STD_HEDEF[0] <= r["toplam"][b]["std"] <= STD_HEDEF[1], (b, r["toplam"][b])
+        assert r["toplam"][b]["std_hedefte"]
+        assert r["toplam"][b]["uc_oran"] < UC_ORAN_HEDEF, (b, r["toplam"][b])

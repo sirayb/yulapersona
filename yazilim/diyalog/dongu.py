@@ -2,6 +2,11 @@
 
 Tur: uyaran → Δ ve PAD_anlık → geri çağırma → istem → sağlayıcı (ölçer amac="diyalog") →
 sızıntı taraması → olay sınırı → ilişki → tur kaydı (tek işlemde).
+Kart türü (`Kosul.kart_turu`) karakter kaydındakiyle aynı olmalıdır. Harita koşulunda günün transit
+metni (`harita_karti.metin.gunluk_metin`, karakterin saat dilimi) oturum başında bir kez hesaplanır;
+yaş oturum gününde doğum tarihinden hesaplanır (doğum tarihi isteme girmez).
+Oturum yeniden açılırken kayıtlı istem/kural sürümü ve kart hash'i mevcutla karşılaştırılır;
+farklıysa hata (`zorla=True` ile geçilir).
 Seed = hash(deney_id, karakter_id, gün, sıra). Aynı (karakter, kişi, gün, deney) oturumu yeniden
 açılırsa kaldığı yerden devam eder (Δ ve sıra kayıttan geri yüklenir).
 """
@@ -24,10 +29,22 @@ from durum.kurallar import KURAL_SURUMU
 from durum.modeller import PAD, GunlukDurum, Uyaran, Vektor, fark
 from durum.soz import sekizli
 from harita import natal_chart
-from kart.sema import KarakterKarti, astroloji_terimleri
+from harita_karti.metin import gunluk_metin
+from harita_karti.model import HaritaKarti
+from kart.sema import astroloji_terimleri
 
-from .istem import GECMIS_EN_COK, ISTEM_SURUMU, Istem, Kosul, istem_kur
-from .karakter import KarakterKaydi
+from .istem import gunes_burcu
+from .istem import (
+    GECMIS_EN_COK,
+    ISTEM_SURUMU,
+    NUM_PREDICT,
+    Istem,
+    Kosul,
+    istem_kur,
+    varsayilan_num_ctx,
+)
+from .karakter import Kart, KarakterKaydi, yas_hesapla
+from .sizinti import sizinti_olc
 from .yabanci import yabanci_sozcuk_say
 from .saglayici import DiyalogSaglayici
 from .uyaran import sinifla
@@ -51,11 +68,25 @@ class TurKaydi(BaseModel):
     eval_count: int | None
     atilan_tur: int
     yabanci_sozcuk: int = 0
+    # yalnız yanıt (iç ses hariç), diyalog.sizinti; None = ölçülmedi (atlanan/boş yanıt)
+    sizinti_teknik: int | None = None
+    sizinti_gunes_burcu: int | None = None   # kendi (kartın) Güneş burcunu söyleme
+    sizinti_yanlis_burc: int | None = None   # kartla uyuşmayan burç söyleme
+    prompt_eval_duration_ms: float | None = None
+    eval_duration_ms: float | None = None
+    cache_read_input_tokens: int | None = None
     atlandi: bool = False
 
 
-def tur_seed(deney_id: str, karakter_id: str, gun: dt.date, sira: int) -> int:
-    h = hashlib.sha256(f"{deney_id}|{karakter_id}|{gun.isoformat()}|{sira}".encode("utf-8")).hexdigest()
+ESKI_ISTEM_SURUMLERI = frozenset({"diyalog-istem-1", "diyalog-istem-2"})
+
+
+def tur_seed(deney_id: str, karakter_id: str, gun: dt.date, sira: int, eslesik: bool = False) -> int:
+    """Seed = hash(deney_id, karakter_id, gün, sıra); `eslesik` ise karakter_id'siz (karakterler
+    arası karşılaştırmada aynı tur aynı seed'i alır)."""
+    anahtar = (f"{deney_id}|{gun.isoformat()}|{sira}" if eslesik
+               else f"{deney_id}|{karakter_id}|{gun.isoformat()}|{sira}")
+    h = hashlib.sha256(anahtar.encode("utf-8")).hexdigest()
     return int(h[:8], 16) & 0x7FFFFFFF
 
 
@@ -64,13 +95,25 @@ def _json(veri) -> str:
 
 
 class Oturum:
-    def __init__(self, depo: Depo, karakter: KarakterKaydi, kart: KarakterKarti, kisi_id: str,
+    def __init__(self, depo: Depo, karakter: KarakterKaydi, kart: Kart, kisi_id: str,
                  gun: dt.date, saglayici: DiyalogSaglayici, *, kosul: Kosul | None = None,
-                 deney_id: str = "", kisi_adi: str | None = None):
+                 deney_id: str = "", kisi_adi: str | None = None, yas: int | None = None,
+                 zorla: bool = False):
         self.depo, self.karakter, self.kart, self.saglayici = depo, karakter, kart, saglayici
         self.kisi_id, self.gun, self.deney_id = kisi_id, gun, deney_id or ""
         self.kosul = kosul or Kosul()
         self.son_istem: Istem | None = None
+        if self.kosul.kart_turu != karakter.kart_turu:
+            raise ValueError(f"koşulun kart türü {self.kosul.kart_turu!r}, karakter kaydınınki "
+                             f"{karakter.kart_turu!r} (senaryo/koşulda kart_turu verin)")
+        if (karakter.kart_turu == "harita") != isinstance(kart, HaritaKarti):
+            raise ValueError("kart nesnesi karakter kaydının kart türüyle uyuşmuyor")
+        self.yas = yas if yas is not None else yas_hesapla(karakter.dogum.date, gun)
+        if getattr(saglayici, "baglam_ayarli", False) and saglayici.num_ctx is None:
+            saglayici.num_ctx = varsayilan_num_ctx(self.kosul.kart_turu)  # nesne ömrü boyunca sabit
+        self.num_ctx = saglayici.num_ctx or varsayilan_num_ctx(self.kosul.kart_turu)
+        self.gun_metni = (gunluk_metin(kart, gun, karakter.dogum.tz)
+                          if isinstance(kart, HaritaKarti) and self.kosul.durum else None)
 
         depo.karakter_kaydet(karakter.id, karakter.kart_yolu, karakter.kart_hash,
                              karakter.dogum.model_dump_json())
@@ -78,18 +121,14 @@ class Oturum:
         self.gunluk = self._gunluk()
 
         satir = depo.oturum_bul(karakter.id, kisi_id, gun, self.deney_id)
-        beklenen = {"kosul_json": _json(self.kosul.model_dump()), "saglayici": saglayici.saglayici,
-                    "model": saglayici.model}
         if satir is None:
             self.oturum_id = depo.oturum_ac(
                 karakter_id=karakter.id, kisi_id=kisi_id, gun=gun, deney_id=self.deney_id,
                 kosul=self.kosul.model_dump(), saglayici=saglayici.saglayici, model=saglayici.model,
-                num_ctx=saglayici.num_ctx, istem_surumu=ISTEM_SURUMU, kural_surumu=KURAL_SURUMU)
+                num_ctx=saglayici.num_ctx, istem_surumu=ISTEM_SURUMU, kural_surumu=KURAL_SURUMU,
+                kart_hash=karakter.kart_hash)
         else:
-            farkli = [k for k, v in beklenen.items() if satir[k] != v]
-            if farkli:
-                raise ValueError(f"aynı karakter/kişi/gün/deney için oturum farklı ayarla açılmış "
-                                 f"({', '.join(farkli)}); başka deney_id kullanın")
+            self._devam_denetle(satir, zorla)
             self.oturum_id = int(satir["id"])
 
         turlar = depo.turlar(self.oturum_id)
@@ -104,6 +143,42 @@ class Oturum:
         self.iliski = self._iliski_gun_basi()
 
     # ------------------------------------------------------------ hazırlık
+
+    def _devam_denetle(self, satir, zorla: bool) -> None:
+        """Kayıtlı oturumla ayar ve sürüm farklarını tek geçişte toplar; alan alan yazar.
+
+        Ayar farkı (koşul alanları, sağlayıcı, model, num_ctx) her zaman hata; yalnız sürüm farkı
+        (istem/kural sürümü, kart hash'i) `zorla` ile geçilir. Eski istem sürümleri (istem-1/2)
+        için öneri yalnız yeni deney_id'dir.
+        """
+        try:
+            eski_kosul = json.loads(satir["kosul_json"])
+        except (TypeError, ValueError):
+            eski_kosul = {}
+        yeni_kosul = self.kosul.model_dump()
+        yok = object()
+        kosul_farki = [f"{k} (kayıtlı {eski_kosul.get(k, 'yok')!r}, mevcut {yeni_kosul.get(k, 'yok')!r})"
+                       for k in sorted(set(eski_kosul) | set(yeni_kosul))
+                       if eski_kosul.get(k, yok) != yeni_kosul.get(k, yok)]
+        ayar = ([f"kosul_json: {', '.join(kosul_farki)}"] if kosul_farki else [])
+        for k, v in (("saglayici", self.saglayici.saglayici), ("model", self.saglayici.model),
+                     ("num_ctx", self.saglayici.num_ctx)):
+            if satir[k] != v:
+                ayar.append(f"{k} (kayıtlı {satir[k]!r}, mevcut {v!r})")
+        surum = [f"{k} (kayıtlı {satir[k]!r}, mevcut {v!r})"
+                 for k, v in (("istem_surumu", ISTEM_SURUMU), ("kural_surumu", KURAL_SURUMU),
+                              ("kart_hash", self.karakter.kart_hash)) if satir[k] != v]
+        if not ayar and (not surum or zorla):
+            return
+        fark = "; ".join(ayar + surum)
+        if ayar:
+            oneri = "oturum farklı ayarla açılmış; yeni deney_id kullanın"
+        elif satir["istem_surumu"] in ESKI_ISTEM_SURUMLERI:
+            oneri = (f"oturum eski istem sürümüyle ({satir['istem_surumu']}) açılmış; "
+                     "yeni deney_id kullanın")
+        else:
+            oneri = "oturum başka bir sürümle açılmış; yeni deney_id kullanın ya da --zorla ile devam edin"
+        raise ValueError(f"aynı karakter/kişi/gün/deney için kayıtlı oturum farklı — {fark}. {oneri}")
 
     def _gunluk(self) -> GunlukDurum:
         gd = self.depo.gunluk_getir(self.karakter.id, self.gun)
@@ -122,8 +197,9 @@ class Oturum:
         return iliski
 
     def gecmis(self) -> list[tuple[str, str]]:
+        """Bugünkü (kullanıcı, yanıt) çiftleri; atlanan ve boş yanıtlı (ret/kesilme) turlar girmez."""
         return [(r["kullanici_metni"], r["yanit"]) for r in self.depo.turlar(self.oturum_id)
-                if not r["atlandi"]][-GECMIS_EN_COK:]
+                if not r["atlandi"] and r["yanit"]][-GECMIS_EN_COK:]
 
     def olaylar(self) -> list[Olay]:
         return self.depo.olaylar(self.karakter.id, self.kisi_id, self.deney_id)
@@ -142,17 +218,22 @@ class Oturum:
                 if self.kosul.bellek else [])
         istem = istem_kur(self.kart, metin, kosul=self.kosul, pad=anlik, iliski=self.iliski,
                           hatiralar=[o.ozet for o, _ in geri], gecmis=self.gecmis(),
-                          kisi_adi=self.kisi_adi)
+                          kisi_adi=self.kisi_adi, butce=self.num_ctx - NUM_PREDICT, yas=self.yas,
+                          gunluk=self.gun_metni)
         self.son_istem = istem
-        seed = tur_seed(self.deney_id, self.karakter.id, self.gun, sira)
+        seed = tur_seed(self.deney_id, self.karakter.id, self.gun, sira, self.kosul.eslesik_tohum)
         y = self.saglayici.yanitla(istem.sistem, istem.mesajlar, ic_ses=self.kosul.ic_ses, seed=seed,
-                                   karakter_id=self.karakter.id, deney_id=self.deney_id or None)
+                                   karakter_id=self.karakter.id, deney_id=self.deney_id or None,
+                                   sabit=istem.sabit())
         metin_cikti = "\n".join(x for x in (y.yanit, y.ic) if x)
         sizinti = astroloji_terimleri(metin_cikti)
         yabanci = yabanci_sozcuk_say(metin_cikti)
+        # yalnız kullanıcının gördüğü yanıt (iç ses hariç); boş yanıt ölçülmez (NULL)
+        sz = (sizinti_olc(y.yanit, gunes_burcu(self.kart) if isinstance(self.kart, HaritaKarti) else None,
+                          getattr(self.kart, "ad", None)) if y.yanit else None)
 
         try:
-            olay_id, yeni_iliski = self._kaydet(sira, metin, u, y, anlik, delta, dpad, mesaj_anahtar, geri, istem, sizinti, yabanci)
+            olay_id, yeni_iliski = self._kaydet(sira, metin, u, y, anlik, delta, dpad, mesaj_anahtar, geri, istem, sizinti, yabanci, sz)
         except BaseException:
             self.depo.con.rollback()
             raise
@@ -164,7 +245,12 @@ class Oturum:
                         sizinti=sizinti, kesildi=y.kesildi, json_hatasi=y.json_hatasi,
                         done_reason=y.done_reason, prompt_eval_count=y.prompt_eval_count,
                         eval_count=y.eval_count, atilan_tur=istem.atilan_tur,
-                        yabanci_sozcuk=yabanci)
+                        yabanci_sozcuk=yabanci, sizinti_teknik=sz and sz.teknik_sayi,
+                        sizinti_gunes_burcu=sz and sz.gunes_burcu_sayi,
+                        sizinti_yanlis_burc=sz and sz.yanlis_burc_sayi,
+                        prompt_eval_duration_ms=y.prompt_eval_duration_ms,
+                        eval_duration_ms=y.eval_duration_ms,
+                        cache_read_input_tokens=y.cache_read_input_tokens)
 
     def atla(self, metin: str, uyaran: str | None = None) -> TurKaydi:
         """İstemi bağlama sığmayan turu modele göndermeden `atlandi` olarak kaydeder.
@@ -193,7 +279,7 @@ class Oturum:
                         kesildi=False, json_hatasi=False, done_reason=None, prompt_eval_count=None,
                         eval_count=None, atilan_tur=0, atlandi=True)
 
-    def _kaydet(self, sira, metin, u, y, anlik, delta, dpad, mesaj_anahtar, geri, istem, sizinti, yabanci) -> tuple[int | None, Iliski]:
+    def _kaydet(self, sira, metin, u, y, anlik, delta, dpad, mesaj_anahtar, geri, istem, sizinti, yabanci, sz) -> tuple[int | None, Iliski]:
         """Olay, ilişki ve tur satırları; tek commit."""
         olay_id = None
         if olay_mi(dpad, u):
@@ -215,6 +301,12 @@ class Oturum:
             "kesildi": int(y.kesildi), "json_hatasi": int(y.json_hatasi), "seed": y.seed,
             "geri_cagrilan_json": _json([{"olay_id": o.id, "puan": p} for o, p in geri]),
             "sizinti_json": _json(sizinti), "yabanci_sozcuk": yabanci,
+            "sizinti_teknik": sz and sz.teknik_sayi, "sizinti_gunes_burcu": sz and sz.gunes_burcu_sayi,
+            "sizinti_yanlis_burc": sz and sz.yanlis_burc_sayi,
+            "sizinti_ayrinti_json": sz and _json({"teknik": sz.teknik, "gunes_burcu": sz.gunes_burcu,
+                                                  "yanlis_burc": sz.yanlis_burc}),
+            "prompt_eval_duration_ms": y.prompt_eval_duration_ms, "eval_duration_ms": y.eval_duration_ms,
+            "cache_read_input_tokens": y.cache_read_input_tokens,
         })
         self.depo.commit()
         return olay_id, yeni_iliski

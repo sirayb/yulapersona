@@ -14,6 +14,12 @@ from .modeller import Vektor
 
 KURAL_SURUMU = "pad-kural-2"
 
+# Kalibrasyon hedefleri (`python -m durum dagilim` ve README tek kaynak olarak bunları kullanır;
+# hedef değeri değişirse PAD üretimi değişmez, KURAL_SURUMU artmaz).
+STD_HEDEF = (0.2, 0.45)   # boyut başına toplam std aralığı
+UC_ESIK = 0.9             # |x| > UC_ESIK "uç gün"
+UC_ORAN_HEDEF = 0.05      # uç gün oranı üst sınırı
+
 # Açı türü → tablo sütunu.
 ACI_SINIFI: Mapping[str, str] = MappingProxyType({
     "trine": "uyumlu",

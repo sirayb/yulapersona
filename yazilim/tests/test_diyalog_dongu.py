@@ -19,8 +19,12 @@ from diyalog.karakter import karakter_ekle, karakter_yukle
 from diyalog.saglayici import OllamaDiyalog, SahteDiyalog
 from diyalog.senaryo import Senaryo, senaryo_calistir
 from kart.sema import astroloji_terimleri
+from harita_karti import harita_karti
+from harita_karti.toplu import kart_yaz
 from kart_ornek import DOGUM, ornek_girdi, ornek_kart_verisi
 from olcer.defter import satirlar
+
+PERSONA = Kosul(kart_turu="persona")
 
 GUN = dt.date(2026, 12, 8)
 TURLAR = [
@@ -40,12 +44,26 @@ def _gecici(tmp_path, monkeypatch):
     monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: pytest.fail("ağa çıkıldı"))
 
 
+def harita_kart_klasoru(kok, karakter_id="k1", ad="Ayşe", cinsiyet="kadin"):
+    """Kurgusal doğumdan (DOGUM) harita kartı: kok/<id>/kart.{json,html,md,txt}."""
+    kart_yaz(harita_karti(DOGUM, karakter_id, cinsiyet, ad=ad), kok)
+    return kok / karakter_id
+
+
 @pytest.fixture
 def klasor(tmp_path):
+    """Varsayılan koşul: harita kartı (klasör verilerek kaydedilir)."""
+    k = tmp_path / "karakterler"
+    karakter_ekle("k1", DOGUM, harita_kart_klasoru(tmp_path / "kartlar"), k)
+    return k
+
+
+@pytest.fixture
+def klasor_persona(tmp_path):
     kart = tmp_path / "kart.json"
     kart.write_text(json.dumps({"basarili": True, "kart": ornek_kart_verisi(ornek_girdi()), "meta": {}},
                                ensure_ascii=False), encoding="utf-8")
-    k = tmp_path / "karakterler"
+    k = tmp_path / "karakterler_p"
     karakter_ekle("k1", DOGUM, kart, k)
     return k
 
@@ -100,16 +118,30 @@ def test_tur_akisi_olay_iliski_kayit(tmp_path, klasor):
             t = o.tur(m, u)
         # son tur (6): 2. turdaki eleştiri olayı (6 − 2 > 3) "ilaç" ilgisiyle geri çağrılır
         assert t2.olay_id in t.geri_cagrilan
-        assert "seni eleştirdi" in s.istemler[-1]["sistem"]
-        # istem sızıntısız; seed istemde aynı
+        assert "(eleştiri, sana yönelik)" in s.istemler[-1]["sistem"]
+        # harita koşulu: istem haritayı içerir (terim beklenen); seed istemde aynı
         for ist in s.istemler:
-            assert astroloji_terimleri(ist["sistem"]) == []
+            assert astroloji_terimleri(ist["sistem"]) != []
         assert s.istemler[0]["seed"] == tur_seed("D1", "k1", GUN, 1)
         satir = d.turlar(o.oturum_id)
         assert [r["sira"] for r in satir] == list(range(1, 7))
         assert json.loads(satir[-1]["sizinti_json"]) == []
         gecmis = d.con.execute("SELECT neden FROM iliski_gecmis ORDER BY id").fetchall()
         assert [r[0] for r in gecmis] == [f"uyaran:{u}" for _, u in TURLAR]
+
+
+def test_persona_kosulu_istemde_astroloji_terimi_yok(tmp_path, klasor_persona):
+    kayit, kart = karakter_yukle("k1", klasor_persona)
+    assert kayit.kart_turu == "persona"
+    s = SahteDiyalog()
+    with Depo(tmp_path / "d.sqlite") as d:
+        o = Oturum(d, kayit, kart, "u1", GUN, s, kosul=PERSONA, deney_id="D1", kisi_adi="Deniz")
+        for m, u in TURLAR:
+            o.tur(m, u)
+    for ist in s.istemler:
+        metin = ist["sistem"] + " ".join(m["content"] for m in ist["mesajlar"])
+        assert astroloji_terimleri(metin) == []
+        assert "# Doğum haritan" not in ist["sistem"] and "# Kim olduğun" in ist["sistem"]
 
 
 def test_bellek_kapali_geri_cagirma_yok(tmp_path, klasor):
@@ -156,11 +188,17 @@ def test_gun_degisince_iliski_sonumu(tmp_path, klasor):
     assert "gun_sonu_sonumu:1" in nedenler
 
 
-def test_kart_degisirse_yukleme_hatasi(tmp_path, klasor):
+def test_kart_degisirse_yukleme_hatasi(tmp_path, klasor, klasor_persona):
     kart = tmp_path / "kart.json"
     veri = json.loads(kart.read_text(encoding="utf-8"))
     veri["kart"]["kimlik_ozeti"] = "Değiştirilmiş bir özet."
     kart.write_text(json.dumps(veri, ensure_ascii=False), encoding="utf-8")
+    with pytest.raises(ValueError, match="hash"):
+        karakter_yukle("k1", klasor_persona)
+    hk = tmp_path / "kartlar" / "k1" / "kart.json"
+    veri = json.loads(hk.read_text(encoding="utf-8"))
+    veri["ad"] = "Başka"
+    hk.write_text(json.dumps(veri, ensure_ascii=False), encoding="utf-8")
     with pytest.raises(ValueError, match="hash"):
         karakter_yukle("k1", klasor)
 
@@ -190,7 +228,7 @@ def test_her_ollama_cagrisi_olcerde_diyalog(tmp_path, klasor, monkeypatch):
     rows = satirlar(tmp_path / "olcer.sqlite")
     assert len(rows) == len(istekler) == 7
     assert all(r["amac"] == "diyalog" and r["karakter_id"] == "k1" and r["deney_id"] == "D1" for r in rows)
-    assert all(i["options"]["num_ctx"] == 4096 for i in istekler)
+    assert all(i["options"]["num_ctx"] == 6144 for i in istekler)  # harita koşulu varsayılanı
     assert [t[2] for t in turlar] == [i["options"]["seed"] for i in istekler]
     assert all(t[0] == 1500 and t[1] == 20 for t in turlar)
 
@@ -218,8 +256,11 @@ def test_cli_sohbet_repl(tmp_path, klasor, capsys, monkeypatch):
                          "--gun", "2026-12-08", "--db", db]) == 0
     out = capsys.readouterr().out
     assert "Sahte yanıt" in out and "anlık: P=" in out and "güven=" in out and "[elestiri]" in out
+    assert "(iç:" not in out  # iç ses varsayılan olarak gösterilmez
     with Depo(db) as d:
         assert d.con.execute("SELECT COUNT(*) FROM tur").fetchone()[0] == 2
+        assert all(r[0] for r in d.con.execute("SELECT ic_ses FROM tur"))  # ama kaydedilir
+        assert tuple(d.con.execute("SELECT num_ctx, saglayici FROM oturum").fetchone()) == (6144, "sahte")
 
 
 def test_cli_karakter_ekle(tmp_path, capsys):

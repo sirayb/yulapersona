@@ -12,12 +12,14 @@ import re
 
 from kart.sema import tr_kucuk
 
-INGILIZCE_SIK = frozenset("""
-the and you your are was were this that with what how okay yes thanks thank please sorry hello hey
-nice good great well really just but not have has had will would could should very love work works
-working time friend bye wow cool sure maybe anyway actually awesome amazing perfect problem fine
-awesome right think know want need like feel feeling about because
+# Türkçede de kullanılan "problem", "not", "hey" listede YOK (yanlış pozitif). Her sözcük bir kez.
+INGILIZCE_SIK_LISTE = tuple("""
+the and you your are was were this that with what how okay yes thanks thank please sorry hello
+nice good great well really just but have has had will would could should very love work works
+working time friend bye wow cool sure maybe anyway actually awesome amazing perfect fine
+right think know want need like feel feeling about because
 """.split())
+INGILIZCE_SIK = frozenset(INGILIZCE_SIK_LISTE)
 
 _TURKCE_DISI_HARF = re.compile(r"[wxq]")
 _INGILIZCE_KALIP = re.compile(r"(?:ing|tion|ough|ight|ck|th)(?:s|ed)?$|^th|ough")

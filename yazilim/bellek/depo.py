@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS oturum (
     deney_id TEXT NOT NULL DEFAULT '', kosul_json TEXT NOT NULL,
     saglayici TEXT NOT NULL, model TEXT NOT NULL, num_ctx INTEGER,
     istem_surumu TEXT NOT NULL, kural_surumu TEXT NOT NULL,
+    kart_hash TEXT,                              -- oturum açılırken kartın özeti (devamda denetlenir)
     UNIQUE (karakter_id, kisi_id, gun, deney_id)
 );
 CREATE TABLE IF NOT EXISTS tur (
@@ -54,6 +55,11 @@ CREATE TABLE IF NOT EXISTS tur (
     geri_cagrilan_json TEXT NOT NULL, sizinti_json TEXT NOT NULL,
     yabanci_sozcuk INTEGER NOT NULL DEFAULT 0,   -- yanıt + iç ses (ölçüm; engelleme yok)
     atlandi INTEGER NOT NULL DEFAULT 0,          -- istem taştı, tur modele gönderilmedi
+    -- yalnız yanıt (iç ses hariç), diyalog.sizinti; NULL = ölçülmedi (atlanan/boş yanıt, eski satır)
+    sizinti_teknik INTEGER, sizinti_gunes_burcu INTEGER, sizinti_yanlis_burc INTEGER,
+    sizinti_ayrinti_json TEXT,
+    prompt_eval_duration_ms REAL, eval_duration_ms REAL,   -- Ollama (önek önbelleği göstergesi)
+    cache_read_input_tokens INTEGER,                        -- Anthropic usage
     UNIQUE (oturum_id, sira)
 );
 CREATE TABLE IF NOT EXISTS olay (
@@ -97,6 +103,40 @@ class Depo:
         self.con.executescript(_SEMA)
         self._sutun_ekle("tur", "yabanci_sozcuk", "INTEGER NOT NULL DEFAULT 0")
         self._sutun_ekle("tur", "atlandi", "INTEGER NOT NULL DEFAULT 0")
+        self._sutun_ekle("oturum", "kart_hash", "TEXT")
+        for sutun, tanim in (("sizinti_teknik", "INTEGER"), ("sizinti_gunes_burcu", "INTEGER"),
+                             ("sizinti_yanlis_burc", "INTEGER"), ("sizinti_ayrinti_json", "TEXT"),
+                             ("prompt_eval_duration_ms", "REAL"), ("eval_duration_ms", "REAL"),
+                             ("cache_read_input_tokens", "INTEGER")):
+            self._sutun_ekle("tur", sutun, tanim)
+        for sutun in ("sizinti_teknik", "sizinti_gunes_burcu"):
+            self._null_kabul_et("tur", sutun)
+
+    def _null_kabul_et(self, tablo: str, sutun: str) -> None:
+        """Tur 4 veritabanlarında `NOT NULL DEFAULT 0` eklenmiş sayaç sütununu NULL kabul eder hâle
+        getirir (değerler korunur). Ölçülmemiş satırlar (sizinti_ayrinti_json NULL: göçte eklenen,
+        atlanan ya da boş yanıtlı) NULL yapılır: ölçülmemiş ≠ 0."""
+        bilgi = {r["name"]: r for r in self.con.execute(f"PRAGMA table_info({tablo})")}
+        if sutun not in bilgi or not bilgi[sutun]["notnull"]:
+            return
+        gecici = f"{sutun}__gocu"
+        self.con.commit()
+        self.con.execute("BEGIN")  # göç tek işlem: yarıda kalırsa hiçbir adım kalıcı olmaz
+        try:
+            if gecici in bilgi:  # eski sürümden yarım kalmış göç
+                self.con.execute(f"ALTER TABLE {tablo} DROP COLUMN {gecici}")
+            self._null_gocu_adimlari(tablo, sutun, gecici)
+        except BaseException:
+            self.con.rollback()
+            raise
+        self.con.commit()
+
+    def _null_gocu_adimlari(self, tablo: str, sutun: str, gecici: str) -> None:
+        self.con.execute(f"ALTER TABLE {tablo} ADD COLUMN {gecici} INTEGER")
+        self.con.execute(f"UPDATE {tablo} SET {gecici} = CASE WHEN sizinti_ayrinti_json IS NULL "
+                         f"OR atlandi = 1 OR yanit IS NULL OR yanit = '' THEN NULL ELSE {sutun} END")
+        self.con.execute(f"ALTER TABLE {tablo} DROP COLUMN {sutun}")
+        self.con.execute(f"ALTER TABLE {tablo} RENAME COLUMN {gecici} TO {sutun}")
 
     def _sutun_ekle(self, tablo: str, sutun: str, tanim: str) -> None:
         """Eski veritabanlarında sonradan eklenen sütunu (varsa atlayarak) ekler."""
@@ -167,12 +207,12 @@ class Depo:
 
     def oturum_ac(self, *, karakter_id: str, kisi_id: str, gun: dt.date, deney_id: str,
                   kosul: dict, saglayici: str, model: str, num_ctx: int | None,
-                  istem_surumu: str, kural_surumu: str) -> int:
+                  istem_surumu: str, kural_surumu: str, kart_hash: str | None = None) -> int:
         cur = self.con.execute(
             "INSERT INTO oturum (karakter_id, kisi_id, gun, deney_id, kosul_json, saglayici, model, "
-            "num_ctx, istem_surumu, kural_surumu) VALUES (?,?,?,?,?,?,?,?,?,?)",
+            "num_ctx, istem_surumu, kural_surumu, kart_hash) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
             (karakter_id, kisi_id, gun.isoformat(), deney_id, _json(kosul), saglayici, model, num_ctx,
-             istem_surumu, kural_surumu))
+             istem_surumu, kural_surumu, kart_hash))
         self.con.commit()
         return int(cur.lastrowid)
 

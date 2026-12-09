@@ -14,15 +14,22 @@ from diyalog.istem import (
     GIRDI_BUTCESI,
     IstemTasmasi,
     Kosul,
-    istem_kur,
     kart_metni,
 )
+from diyalog.istem import istem_kur as _istem_kur
 from diyalog.uyaran import sinifla
 from durum.modeller import PAD
 from kart.sema import KarakterKarti, astroloji_terimleri
 from kart_ornek import ornek_girdi, ornek_kart_verisi
 
 PAD_ORNEK = PAD(p=0.4321, a=-0.2468, d=0.1357)
+P = Kosul(kart_turu="persona")
+
+
+def istem_kur(kart, *a, **kw):
+    """Bu dosyadaki testler persona koşulunu sınar (harita koşulu: test_diyalog_harita.py)."""
+    kw.setdefault("kosul", P)
+    return _istem_kur(kart, *a, **kw)
 
 
 @pytest.fixture(scope="module")
@@ -78,7 +85,7 @@ def test_bolum_sirasi_ve_icerik(kart):
                                  "# Hatırladıkların")]
     assert sira == sorted(sira)
     assert [m["role"] for m in i.mesajlar] == ["user", "assistant", "user", "assistant", "user"]
-    assert i.mesajlar[-1]["content"] == "Bugün biraz yorgun görünüyorsun."
+    assert i.mesajlar[-1]["content"] == "Deniz yazdı: Bugün biraz yorgun görünüyorsun."
     assert len(i.hash()) == 64
 
 
@@ -93,7 +100,8 @@ def test_kart_metni_dayanaksiz_tum_kurallar_ilk_uc_ornek(kart):
 
 
 def test_kosul_bayraklari(kart):
-    i = istem_kur(kart, "selam", kosul=Kosul(durum=False, bellek=False, iliski=False, ic_ses=False),
+    i = istem_kur(kart, "selam", kosul=Kosul(kart_turu="persona", durum=False, bellek=False, iliski=False,
+                                                    ic_ses=False),
                   pad=PAD_ORNEK, iliski=Iliski(), hatiralar=["x"], kisi_adi="Deniz")
     assert "ruh hâl" not in i.sistem and "ilişkin" not in i.sistem and "Hatırladıkların" not in i.sistem
     assert '"ic"' not in i.sistem and '"yanit"' in i.sistem
@@ -108,14 +116,14 @@ def test_butce_gecmis_kirpilir(kart):
     assert i.atilan_tur > 0
     # en yeni tur korunur, en eski atılır
     assert i.mesajlar[-2]["content"].startswith(f"{GECMIS_EN_COK - 1}. yanıt")
-    assert not any(m["content"].startswith("0. ") for m in i.mesajlar)
+    assert not any(m["content"].startswith(("0. ", "Kullanıcı yazdı: 0. ")) for m in i.mesajlar)
     kisa = istem_kur(kart, "son mesaj", gecmis=[("a", "b")] * 3)
     assert kisa.atilan_tur == 0 and len(kisa.mesajlar) == 7
 
 
 def test_gecmis_en_cok_sekiz_tur(kart):
     i = istem_kur(kart, "m", gecmis=[(f"u{i}", f"a{i}") for i in range(12)])
-    assert len(i.mesajlar) == 2 * GECMIS_EN_COK + 1 and i.mesajlar[0]["content"] == "u4"
+    assert len(i.mesajlar) == 2 * GECMIS_EN_COK + 1 and i.mesajlar[0]["content"] == "Kullanıcı yazdı: u4"
 
 
 def test_tasma_hatasi(kart):
