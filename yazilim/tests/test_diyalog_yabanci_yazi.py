@@ -68,7 +68,7 @@ def test_bloklardaki_emoji_istisna():
 # ---------------------------------------------------------------- istem
 
 def test_istem_alfabe_notu_ve_surum():
-    assert ISTEM_SURUMU == "diyalog-istem-6"
+    assert ISTEM_SURUMU == "diyalog-istem-7"  # istem-7: tetik koşulu
     assert "Yalnız Türkçe konuş, yabancı sözcük kullanma; " + ALFABE_NOTU in rol_metni("Deniz", True)
     assert ("Yalnız Türkçe konuş; " + ALFABE_NOTU + ".") in harita_rol_metni(
         "Ayşe", "kadin", 30, "Deniz", True, True, "Boğa")

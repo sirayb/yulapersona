@@ -65,9 +65,39 @@ def onem(dpad: Vektor, uyaran: str) -> float:
     return kirp(0.5 * norm(dpad) / ONEM_OLCEK + 0.5 * UYARAN_AGIRLIGI[uyaran], 0.0, 1.0)
 
 
+def sozcukler(metin: str) -> list[str]:
+    """Türkçe küçük harfe çevrilmiş sözcükler, metindeki sırayla (anahtarlar ve diyalog.tetik)."""
+    return _SOZCUK.findall(tr_kucuk(metin))
+
+
+_HARFLER = re.compile(r"[A-Za-zÇĞİÖŞÜÂÎÛçğıöşüâîû]+")
+_KESME = ("'", "’")
+_CUMLE_SONU = ".!?…:"
+
+
+def sozcukler_ozel(metin: str) -> list[tuple[str, bool]]:
+    """(Türkçe küçük harfli sözcük, özel ad mı) çiftleri, metindeki sırayla (diyalog.tetik).
+
+    Özel ad sayılır: ardından kesme işareti gelen sözcük ("Ağrı'ya", "Ayşe'nin") ya da cümle
+    başında olmayan, büyük harfle başlayan (tamamı büyük olmayan) sözcük ("dün Ağrı çok soğuktu").
+    Kaba sezgidir: cümle başındaki özel ad ("Ağrı çok soğuk") ayırt edilemez; kesmeli yazılmış
+    cins ad ("annem'in") özel ad sayılır.
+    """
+    out = []
+    for m in _HARFLER.finditer(metin):
+        w = m.group(0)
+        once = metin[:m.start()]
+        kirpik = once.rstrip()
+        cumle_basi = (not kirpik or kirpik[-1] in _CUMLE_SONU or "\n" in once[len(kirpik):])
+        buyuk = w[0].isupper() and not w.isupper()
+        ozel = metin[m.end():m.end() + 1] in _KESME or (buyuk and not cumle_basi)
+        out.append((tr_kucuk(w), ozel))
+    return out
+
+
 def anahtarlar(metin: str) -> list[str]:
     """Durak sözcükleri atılmış, 5 harf önek kökleri (sıralı, tekil). 3 harften kısa sözcük atılır."""
-    kokler = {s[:KOK_UZUNLUGU] for s in _SOZCUK.findall(tr_kucuk(metin))
+    kokler = {s[:KOK_UZUNLUGU] for s in sozcukler(metin)
               if len(s) >= 3 and s not in DURAK}
     return sorted(kokler)
 

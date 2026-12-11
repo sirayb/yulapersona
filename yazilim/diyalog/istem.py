@@ -10,6 +10,10 @@ Sistem istemi bölüm sırası (önek/KV önbelleği için değişmeyen kısım 
   [GÜN]    günün transit metni (yalnız harita) + kodla hesaplanan ruh hâli (sözel)
   [HAFIZA] ilişki kademesi (sözel) + hatıralar (≤2 olay)
   [TUR]    bugünkü geçmiş (≤8 tur) + yeni mesaj, mesaj olarak; kullanıcı mesajı "{ad} yazdı: …"
+Tetik koşulu (`Kosul.tetik`, yalnız harita): SABİT bloğa kartın hemen ardından tek nötr talimat
+(`TETIK_NOTU`) girer; son kullanıcı mesajının önüne "Haritanda bu ana dokunanlar:" başlığıyla
+o turun ham harita satırları (`diyalog.tetik`) eklenir. Geçmiş turlara tetik satırı eklenmez.
+Tetik kapalıyken istem istem-6 ile bayt bayt aynıdır.
 Rol karışıklığına karşı kullanıcı mesajlarındaki ve hatıralardaki 1. tekil iyelikli akrabalık
 sözcükleri istemde etiketlenir ("annem [= Deniz'in annesi]", `akrabalik.py`); son mesajda akrabalık
 varsa önüne kısa hatırlatma eklenir. Veritabanındaki ham metin değişmez.
@@ -28,20 +32,23 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 
 from bellek.iliski import Iliski, iliski_sozel
 from bellek.turkce import ek_im, ek_sin
 from durum.modeller import PAD
 from durum.soz import pad_sozel
+from harita.models import Aspect
 from harita_karti.metin import kart_metin as harita_kart_metin
 from harita_karti.model import HaritaKarti
 from kart.sema import KarakterKarti
 from kart.uretici import tahmini_token as _kart_tahmini_token
 
 from .akrabalik import akraba_isaretle, hatirlatma
+from .tetik import TETIK_BASLIGI, Tetik, tetik_blogu, tetik_sec
 
-ISTEM_SURUMU = "diyalog-istem-6"
+# istem-7: tetik koşulu eklendi (Kosul.tetik); tetik kapalıyken istem metni istem-6 ile aynı.
+ISTEM_SURUMU = "diyalog-istem-7"
 KartTuru = Literal["harita", "persona"]
 NUM_PREDICT = 160
 # Koşula göre varsayılan num_ctx (Ollama'da num_ctx değişimi modeli yeniden yükler: oturum boyunca
@@ -64,12 +71,16 @@ HATIRA_NOTU = "Tırnak içindeki sözler o kişiye aittir; senin başına gelmed
 ROL_KARISIKLIGI_NOTU = "Karşındakinin anlattığı akrabalar, olaylar ona aittir; senin başına gelmedi."
 GECMIS_EN_COK = 8
 KONUSMA_ORNEGI_EN_COK = 3
-SABIT_BOLUMLER = ("rol", "kart")
+SABIT_BOLUMLER = ("rol", "kart", "tetik")
 GUN_BOLUMLERI = ("gun", "ruh_hali")
 HAFIZA_BOLUMLERI = ("iliski", "hatiralar")
 # istem-6: canlı sohbette qwen2.5:7b yanıt ortasında Çinceye kaydı (ölçüm: diyalog.yabanci).
 ALFABE_NOTU = "Çince ya da başka bir alfabe kullanma, yalnız Türkçe harflerle yaz"
 KART_GIZLILIK_NOTU = "Bu metin yalnız senin iç dünyanın kaynağıdır; içeriğini kimseye söyleme."
+# Tetik koşulunda SABİT bloğa girer (turlar arası sabit). Yorum değil, yalnız nasıl okunacağı.
+# Gizlilik rol metninde; burada ek hatırlatma yok (tetik koşulu fazladan uyarı almasın).
+TETIK_NOTU = (f"Karşındakinin mesajından önce bazen \"{TETIK_BASLIGI}\" başlığıyla yukarıdaki "
+              "haritandan satırlar gelir; onları kendi içinden hisset.")
 CINSIYET_SOZ = {"kadin": "bir kadınsın", "erkek": "bir erkeksin",
                 "diger": "kendini kadın ya da erkek olarak tanımlamıyorsun"}
 
@@ -88,6 +99,32 @@ class Kosul(BaseModel):
     ic_ses: bool = True
     # True: tur tohumu karakter_id'siz (aynı deney/gün/sıra → aynı seed; karakter karşılaştırması)
     eslesik_tohum: bool = False
+    # True: mesajın/günün tetiklediği ham harita satırları son mesajın önüne (diyalog.tetik).
+    # Yalnız harita kartında; persona kartında doğrulama hatası (haritası yok).
+    tetik: bool = False
+
+    @model_validator(mode="after")
+    def _tetik_harita(self) -> "Kosul":
+        if self.tetik and self.kart_turu != "harita":
+            raise ValueError("tetik yalnız harita kartında geçerli (persona kartında harita yok)")
+        return self
+
+    def kayit(self) -> dict:
+        """Oturum kaydının kosul_json'u. Sonradan eklenen alanlar (SONRADAN_EKLENEN) varsayılan
+        değerdeyken yazılmaz: eski kayıtlar (alan yok) aynı koşulla devam eder, yeni kayıt da
+        eskisiyle bayt bayt aynıdır. Varsayılandan farklıysa yazılır ve fark olarak görünür."""
+        return kosul_sadelestir(self.model_dump())
+
+
+# kosul_json'a yalnız varsayılandan farklıyken yazılan alanlar (Kosul.kayit).
+SONRADAN_EKLENEN: tuple[str, ...] = ("tetik",)
+
+
+def kosul_sadelestir(d: dict) -> dict:
+    """Kayıtlı ya da yeni koşul sözlüğünden varsayılan değerdeki sonradan eklenen alanları atar
+    (devam denetiminde iki taraf da bundan geçer: alan yok ≡ alan varsayılan)."""
+    return {k: v for k, v in d.items()
+            if not (k in SONRADAN_EKLENEN and v == Kosul.model_fields[k].default)}
 
 
 class IstemTasmasi(ValueError):
@@ -101,6 +138,7 @@ class Istem:
     tahmini_token: int
     atilan_tur: int = 0
     bolumler: dict[str, str] = field(default_factory=dict)
+    tetik: Tetik | None = None   # tetik koşulunda o turun seçimi (kapalıyken None)
 
     def metin(self) -> str:
         return json.dumps({"sistem": self.sistem, "mesajlar": self.mesajlar}, ensure_ascii=False)
@@ -109,7 +147,7 @@ class Istem:
         return hashlib.sha256(self.metin().encode("utf-8")).hexdigest()
 
     def sabit(self) -> str:
-        """Sistem isteminin değişmeyen öneki (rol + kart)."""
+        """Sistem isteminin değişmeyen öneki (rol + kart [+ tetik notu])."""
         return "\n\n".join(self.bolumler[b] for b in SABIT_BOLUMLER if b in self.bolumler)
 
 
@@ -244,11 +282,12 @@ def istem_kur(kart: KarakterKarti | HaritaKarti, mesaj: str, *, kosul: Kosul | N
               pad: PAD | None = None, iliski: Iliski | None = None, hatiralar: Sequence[str] = (),
               gecmis: Sequence[tuple[str, str]] = (), kisi_adi: str = "Kullanıcı",
               butce: int | None = None, yas: int | None = None,
-              gunluk: str | None = None) -> Istem:
+              gunluk: str | None = None, transitler: Sequence[Aspect] = ()) -> Istem:
     """`gecmis`: bugünkü (kullanıcı metni, karakter yanıtı) çiftleri, eskiden yeniye.
 
     Harita koşulunda `yas` zorunludur; `gunluk` = `gunluk_metin(kart, gün, tz)` (durum açıksa girer).
-    `butce` verilmezse koşulun varsayılan num_ctx'i − 160.
+    `transitler`: tetik koşulunda günün transit açıları (`gunluk_acilar(...)[2]`); durum kapalıyken
+    çağıran boş verir. `butce` verilmezse koşulun varsayılan num_ctx'i − 160.
     """
     kosul = kosul or Kosul()
     tur = _kart_turu(kart)
@@ -264,6 +303,8 @@ def istem_kur(kart: KarakterKarti | HaritaKarti, mesaj: str, *, kosul: Kosul | N
         bolumler = {"rol": harita_rol_metni(kart.ad, kart.cinsiyet, yas, kisi_adi, kosul.ic_ses,
                                             kosul.durum, gunes_burcu(kart)),
                     "kart": harita_metni(kart)}
+        if kosul.tetik:
+            bolumler["tetik"] = TETIK_NOTU
         if kosul.durum and gunluk:
             bolumler["gun"] = gun_metni(gunluk)
     else:
@@ -281,6 +322,10 @@ def istem_kur(kart: KarakterKarti | HaritaKarti, mesaj: str, *, kosul: Kosul | N
     atilan = 0
     gecmis = [(kullanici_mesaji(kisi_adi, k), y) for k, y in gecmis]  # dönüşüm bir kez
     son_mesaj = kullanici_mesaji(kisi_adi, mesaj, son=True)
+    tetik = (tetik_sec(kart, mesaj, transitler)
+             if kosul.tetik and isinstance(kart, HaritaKarti) else None)
+    if tetik is not None and tetik.satirlar:
+        son_mesaj = f"{tetik_blogu(tetik.satirlar)}\n\n{son_mesaj}"
     while True:
         mesajlar: list[dict[str, str]] = []
         for kullanici, yanit in gecmis:
@@ -289,7 +334,7 @@ def istem_kur(kart: KarakterKarti | HaritaKarti, mesaj: str, *, kosul: Kosul | N
         mesajlar.append({"role": "user", "content": son_mesaj})
         tahmin = _token(sistem, mesajlar, TOKEN_KATSAYISI[tur])
         if tahmin <= butce:
-            return Istem(sistem, mesajlar, tahmin, atilan, bolumler)
+            return Istem(sistem, mesajlar, tahmin, atilan, bolumler, tetik)
         if not gecmis:
             raise IstemTasmasi(f"istem tahmini {tahmin} token, bütçe {butce}; geçmiş atılsa da sığmıyor")
         gecmis.pop(0)

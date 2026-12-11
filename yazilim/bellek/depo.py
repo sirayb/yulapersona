@@ -27,6 +27,9 @@ YENIDEN_DENEME_SUTUNLARI: tuple[tuple[str, str], ...] = (
     ("yabanci_yazi", "INTEGER"), ("yeniden_deneme", "INTEGER"), ("atilan_yanit", "TEXT"),
     ("atilan_prompt_eval_count", "INTEGER"), ("atilan_eval_count", "INTEGER"), ("atilan_sure_ms", "REAL"),
 )
+# Diyalog tetiği (diyalog.tetik): turun tetiklenen konuları, ev/cisimleri ve isteme eklenen ham
+# satırlar (JSON). NULL = tetik kapalı, atlanan tur ya da sütundan önceki satır.
+TETIK_SUTUNLARI: tuple[tuple[str, str], ...] = (("tetik_json", "TEXT"),)
 
 _SEMA = """
 CREATE TABLE IF NOT EXISTS karakter (
@@ -72,6 +75,8 @@ CREATE TABLE IF NOT EXISTS tur (
     -- NULL = ölçülmedi (eski satır, atlanan tur; yabanci_yazi boş yanıtta da NULL).
     yabanci_yazi INTEGER, yeniden_deneme INTEGER, atilan_yanit TEXT,
     atilan_prompt_eval_count INTEGER, atilan_eval_count INTEGER, atilan_sure_ms REAL,
+    -- tetik koşulu (diyalog.tetik): konular, evler, cisimler, eklenen satırlar; NULL = tetik kapalı
+    tetik_json TEXT,
     UNIQUE (oturum_id, sira)
 );
 CREATE TABLE IF NOT EXISTS olay (
@@ -124,6 +129,7 @@ class Depo:
         for sutun in ("sizinti_teknik", "sizinti_gunes_burcu"):
             self._null_kabul_et("tur", sutun)
         self._sutunlar_ekle("tur", YENIDEN_DENEME_SUTUNLARI)
+        self._sutunlar_ekle("tur", TETIK_SUTUNLARI)
 
     def _sutunlar_ekle(self, tablo: str, sutunlar: tuple[tuple[str, str], ...]) -> None:
         """Eksik sütunları tek işlemde ekler: yarıda kalırsa hiçbiri eklenmez. Eski satırlarda NULL
@@ -317,5 +323,7 @@ class Depo:
                 kayit = dict(r)
                 for ad in ("kosul_json", "geri_cagrilan_json", "sizinti_json"):
                     kayit[ad.removesuffix("_json")] = json.loads(kayit.pop(ad))
+                tetik = kayit.pop("tetik_json", None)
+                kayit["tetik"] = json.loads(tetik) if tetik is not None else None
                 f.write(_json(kayit) + "\n")
         return len(satirlar)

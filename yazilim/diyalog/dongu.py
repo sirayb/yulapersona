@@ -13,6 +13,10 @@ ikinci yanıt bozuk da olsa kabul edilir. Atılan yanıt ve ilk denemenin token/
 alanlarda (`atilan_*`) saklanır; `prompt_eval_count`/`eval_count`/`sure_ms` kabul edilen yanıtındır.
 Aynı (karakter, kişi, gün, deney) oturumu yeniden
 açılırsa kaldığı yerden devam eder (Δ ve sıra kayıttan geri yüklenir).
+Tetik koşulunda (`Kosul.tetik`) günün transit açıları oturum başında bir kez hesaplanır (durum
+kapalıysa transit tetiği yok); turun tetik seçimi `tur.tetik_json`'a yazılır (kapalıyken NULL).
+kosul_json `Kosul.kayit()` ile yazılır ve karşılaştırılır (sonradan eklenen alan varsayılandayken
+yazılmaz; eski oturumlar devam eder).
 """
 
 from __future__ import annotations
@@ -33,7 +37,7 @@ from durum.kurallar import KURAL_SURUMU
 from durum.modeller import PAD, GunlukDurum, Uyaran, Vektor, fark
 from durum.soz import sekizli
 from harita import natal_chart
-from harita_karti.metin import gunluk_metin
+from harita_karti.metin import gunluk_acilar, gunluk_metin
 from harita_karti.model import HaritaKarti
 from kart.sema import astroloji_terimleri
 
@@ -45,6 +49,7 @@ from .istem import (
     Istem,
     Kosul,
     istem_kur,
+    kosul_sadelestir,
     varsayilan_num_ctx,
 )
 from .karakter import Kart, KarakterKaydi, yas_hesapla
@@ -88,6 +93,7 @@ class TurKaydi(BaseModel):
     atilan_prompt_eval_count: int | None = None
     atilan_eval_count: int | None = None
     atilan_sure_ms: float | None = None
+    tetik: dict | None = None                # Tetik.model_dump(); None = tetik kapalı / atlanan tur
 
 
 ESKI_ISTEM_SURUMLERI = frozenset({"diyalog-istem-1", "diyalog-istem-2"})
@@ -136,6 +142,9 @@ class Oturum:
         self.num_ctx = saglayici.num_ctx or varsayilan_num_ctx(self.kosul.kart_turu)
         self.gun_metni = (gunluk_metin(kart, gun, karakter.dogum.tz)
                           if isinstance(kart, HaritaKarti) and self.kosul.durum else None)
+        self.transitler = (gunluk_acilar(kart, gun, karakter.dogum.tz)[2]
+                           if isinstance(kart, HaritaKarti) and self.kosul.durum
+                           and self.kosul.tetik else [])
 
         depo.karakter_kaydet(karakter.id, karakter.kart_yolu, karakter.kart_hash,
                              karakter.dogum.model_dump_json())
@@ -146,7 +155,7 @@ class Oturum:
         if satir is None:
             self.oturum_id = depo.oturum_ac(
                 karakter_id=karakter.id, kisi_id=kisi_id, gun=gun, deney_id=self.deney_id,
-                kosul=self.kosul.model_dump(), saglayici=saglayici.saglayici, model=saglayici.model,
+                kosul=self.kosul.kayit(), saglayici=saglayici.saglayici, model=saglayici.model,
                 num_ctx=saglayici.num_ctx, istem_surumu=ISTEM_SURUMU, kural_surumu=KURAL_SURUMU,
                 kart_hash=karakter.kart_hash)
         else:
@@ -177,7 +186,9 @@ class Oturum:
             eski_kosul = json.loads(satir["kosul_json"])
         except (TypeError, ValueError):
             eski_kosul = {}
-        yeni_kosul = self.kosul.model_dump()
+        if isinstance(eski_kosul, dict):
+            eski_kosul = kosul_sadelestir(eski_kosul)
+        yeni_kosul = self.kosul.kayit()
         yok = object()
         kosul_farki = [f"{k} (kayıtlı {eski_kosul.get(k, 'yok')!r}, mevcut {yeni_kosul.get(k, 'yok')!r})"
                        for k in sorted(set(eski_kosul) | set(yeni_kosul))
@@ -241,7 +252,7 @@ class Oturum:
         istem = istem_kur(self.kart, metin, kosul=self.kosul, pad=anlik, iliski=self.iliski,
                           hatiralar=[o.ozet for o, _ in geri], gecmis=self.gecmis(),
                           kisi_adi=self.kisi_adi, butce=self.num_ctx - NUM_PREDICT, yas=self.yas,
-                          gunluk=self.gun_metni)
+                          gunluk=self.gun_metni, transitler=self.transitler)
         self.son_istem = istem
         seed = tur_seed(self.deney_id, self.karakter.id, self.gun, sira, self.kosul.eslesik_tohum)
         atilan = None
@@ -283,7 +294,8 @@ class Oturum:
                         sizinti_yanlis_burc=sz and sz.yanlis_burc_sayi,
                         prompt_eval_duration_ms=y.prompt_eval_duration_ms,
                         eval_duration_ms=y.eval_duration_ms,
-                        cache_read_input_tokens=y.cache_read_input_tokens, **yy)
+                        cache_read_input_tokens=y.cache_read_input_tokens,
+                        tetik=istem.tetik.model_dump() if istem.tetik else None, **yy)
 
     def atla(self, metin: str, uyaran: str | None = None) -> TurKaydi:
         """İstemi bağlama sığmayan turu modele göndermeden `atlandi` olarak kaydeder.
@@ -340,6 +352,7 @@ class Oturum:
                                                   "yanlis_burc": sz.yanlis_burc}),
             "prompt_eval_duration_ms": y.prompt_eval_duration_ms, "eval_duration_ms": y.eval_duration_ms,
             "cache_read_input_tokens": y.cache_read_input_tokens, **yy,
+            "tetik_json": _json(istem.tetik.model_dump()) if istem.tetik else None,
         })
         self.depo.commit()
         return olay_id, yeni_iliski

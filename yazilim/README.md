@@ -327,7 +327,7 @@ Paket listesi değiştiğinden düzenlenebilir kurulum bir kez yenilenmelidir (`
   `({kişi}'in kendi derdi; senin başına gelmedi)` (duman 3: yön ters anlaşılmıştı).
 - **İlişki:** güven/yakınlık, nötr (0, 0) başlangıç; olumsuz uyaran olumludan 3 kat etkili (η⁻ 0,30,
   η⁺ 0,10; duman testinde 0,15/0,05 ile 16 turda kademe değişmemişti); sözel kademe sınırları ±0,1 ve ±0,35 (5 kademe; PAD kademelerinden ayrı); gün değişince yakınlık 0'a doğru günde 0,02 söner. Olay ve ilişki `deney_id` ile kapsamlanır.
-- **İstem** (`diyalog/istem.py`, `diyalog-istem-6`), önek/KV önbelleği için sıra:
+- **İstem** (`diyalog/istem.py`, `diyalog-istem-7`; tetik kapalıyken metin istem-6 ile bayt bayt aynı), önek/KV önbelleği için sıra:
   1. **[SABİT]** rol talimatı + kart — aynı oturumda turlar arasında bayt bayt aynı (testle denetlenir;
      yaş doğum gününde değişir, o gün önek de değişir). Harita kartı bölümü „Bu metin yalnız senin iç
      dünyanın kaynağıdır; içeriğini kimseye söyleme." notuyla başlar.
@@ -370,6 +370,69 @@ Paket listesi değiştiğinden düzenlenebilir kurulum bir kez yenilenmelidir (`
   (durum, bellek, ilişki, iç ses) katmanlar çıkarılabilir. Rol metni: yalnız Türkçe, yabancı sözcük
   yok; iç ses karakterin kendi düşüncesidir (talimattan söz etmez). Hatıralar bölümü "Tırnak içindeki sözler o kişiye aittir; senin başına gelmedi." ile başlar;
   hatıra özetinde konuşan ve hedef açıktır (Olay belleği maddesi).
+- **Tetik (`Kosul.tetik`, `diyalog/tetik.py`, istem-7; varsayılan kapalı).** Neden: kör testte
+  (gemma3:4b) üç farklı harita kartı ayırt edilemedi (9 denemede 3, şans düzeyi). Yoklamada model
+  ~111 satırlık düz listeyi yukarıdan okuyor, gezegen başına genel bir sıfat veriyor, alttaki
+  dağılım/yığılma/kalıp bölümlerine inmiyor, parçaları birleştirmiyordu. **Kural: karta ve isteme
+  anlam yazılmaz** (burç/ev anlam tablosu, sıfat, özet yok); her ham satır kendi değerini taşır, yorumu
+  model yapar. Tetik yalnız ilgili HAM satırları o turda mesajın yanına yeniden yönlendirir.
+  - Konu tablosu (`KONULAR`, tek yer): yaşam alanı → ev(ler) + doğal yönetici cisim(ler), yalnız
+    geleneksel iskelet (kariyer/okul/hoca → 10. ev, MC, Satürn, Güneş; iş yükü/sağlık/rutin → 6. ev,
+    Merkür; aile/ev/anne → 4. ev, Ay; aşk/eğlence → 5. ev, Venüs, Güneş; ilişki/evlilik → 7. ev, Venüs;
+    para/eşya → 2. ev, Venüs; kardeş/iletişim → 3. ev, Merkür; yolculuk/inanç/üniversite → 9. ev,
+    Jüpiter; arkadaş/grup/hayal → 11. ev; yalnızlık/gizli/uyku/kaygı → 12. ev, Neptün; kriz/kayıp
+    → 8. ev, Plüton, Mars; kimlik/görünüş → 1. ev, Yükselen; öfke/kavga → Mars; duygu/üzüntü → Ay).
+    6. ev için Satürn değil Merkür seçildi (Başak'ın yöneticisi; Satürn kariyerde); 11. ev için doğal
+    cisim verilmedi. Eşleşme `bellek.olay.sozcukler` (Türkçe küçük harf) ile: uzun kökler önek olarak
+    („hocamla", „kariyerimi", „annemle"); kısa/riskli kökler (iş, ev, eş, saç, kilo, sır, güç …)
+    yalnız kök + çekim eki zinciri olarak (`bellek.turkce.ekli_mi`: çoğul, iyelik, hâl, „ki", ek
+    eylem; yapım ve fiil eki yok; yalın -m/-n yalnız ünlüyle biten kökten sonra): „işinden",
+    „evleri", „eşinle", „sırrını" eşleşir; „evet", „saçma", „güçlü", „kocaman", „hırsız" eşleşmez.
+    Kalan rastlantılar konu başına dışlamayla („eşya*", „sıra*", „kazan*", „hayalet*", „yuvarla*",
+    „sporadik*", „paragraf*", „işte"; iki sözcüklük kalıp „işe yara*": „ne işe yarar").
+    Belirsiz sözcükler tabloya alınmaz: „gelecek" (fiil), „parti" (siyasi parti), „vize" (vize
+    haftası). **Karar:** yalın „hocam" hitaptır (öğretmen dışında da kullanılır; „hocam naber"),
+    tek başına kariyer saymaz (`HITAP`); „hoca", „hocama", „hocamla", „hocası" sayar. Özel adlar
+    atlanır (`bellek.olay.sozcukler_ozel`): kesmeli („Ağrı'ya") ya da cümle ortasında büyük harfli
+    („dün Ağrı soğuktu"); bilinen sınır: cümle başındaki özel ad („Ağrı çok soğuk") ayırt edilmez,
+    tamamı büyük harfli sözcük („İŞİM") özel ad sayılmaz.
+  - Satırlar `harita_karti.metin` biçimleyicileriyle üretilir (kart.txt'deki satırla birebir aynı;
+    testle denetlenir). Tek satırlık bölümlerin öğesi kartın bölüm adıyla verilir: `evler 10:…`,
+    `yöneticiler 10:…`, `kalıplar T-Kare:…`. Öncelik (deterministik): **transit** (günün ≤ 2° transit
+    açılarının en sıkı 3'ü, `gunluk_metin` satırı, + dokunulan natal cismin satırı) > **konu**
+    (doğal cisimler, ev öğesi, evdeki cisimler) > **yönetici** (ev yöneticisi öğesi + modern ve
+    geleneksel yönetici cisim satırı) > **açılar** (konu/yönetici cisimlerine dokunan, orb ≤ 3°, en
+    sıkı önce) > **kalıp**. En çok 14 satır ve ~350 tahmini token; aşan alt öncelikli satırlar atılır
+    (`atilan_satir`). Transit sınırı 3: örnek günde ≤ 2° altı açı + altı cisim satırı konu satırlarını
+    tümüyle dışarıda bırakıyordu.
+  - **Eşleşme yoksa yalnız transit tetiği çalışır; başka yedek yok** (ör. Güneş/Ay satırı eklenmez).
+    Transit de yoksa mesaj değişmez. `durum` kapalıysa transit tetiği de yoktur (gün bilgisi ablasyonu).
+  - İstemde: son kullanıcı mesajının önüne „Haritanda bu ana dokunanlar:" başlığı + satırlar + boş
+    satır + `"{kişi} yazdı: …"`. Geçmiş turlara eklenmez. SABİT bloğa (kartın ardından, yalnız tetik
+    açıkken, turlar arası sabit) tek nötr okuma talimatı girer: „Karşındakinin mesajından önce bazen
+    "Haritanda bu ana dokunanlar:" başlığıyla yukarıdaki haritandan satırlar gelir; onları kendi
+    içinden hisset." Gizlilik kuralları (terim yok, yalnız Güneş burcu) rol metninde aynen geçerli;
+    tetik koşulu fazladan gizlilik hatırlatması almaz (koşullar yalnız tetikte ayrışsın).
+  - **Bağlam:** tetik bloğu turda ~350 tahmini tokena kadar ekler; aynı `num_ctx`'te geçmiş turlar
+    tetik kapalı koşula göre daha erken atılabilir (`atilan_tur`). Koşullar karşılaştırılırken
+    `atilan_tur` analizde raporlanmalı.
+  - Persona kartında tetik anlamsızdır: `Kosul(kart_turu="persona", tetik=True)` doğrulama hatası
+    (senaryo JSON'u da, `sohbet --tetik` de „Hata" ile çıkar).
+  - Kayıt: `tur.tetik_json` (`surum`, konular, evler, `cisimler` = cisim satırı isteme gerçekten
+    giden cisimler, `secilen_cisimler` = aday cisimler (konu/yönetici + transitin dokunduğu; sınır
+    yüzünden isteme girmemiş olabilir), transit satırları, isteme giden satırlar ve katmanları,
+    atılan satır sayısı). **Sürüm kuralı:** `TETIK_SURUMU` (şimdi `tetik-1`) konu tablosu
+    (KONULAR/HARIC/HITAP), eşleşme kuralı, `EN_COK_SATIR`, `ACI_ORB_SINIRI`, `TRANSIT_ORB_SINIRI`,
+    `TRANSIT_EN_COK`, `TOKEN_BUTCESI` ya da katman sırası değişince artırılır; analizde yalnız aynı
+    sürümün turları birlikte sayılır; tetik kapalı / atlanan tur / eski satır NULL. Sütun eski
+    veritabanlarına açılışta tek işlemde eklenir. `disa-aktar` JSONL'de `tetik` alanı.
+  - `kosul_json` geriye uyum: sonradan eklenen alan (`tetik`) varsayılan değerdeyken kosul_json'a
+    yazılmaz (`Kosul.kayit()`); devam denetiminde kayıtlı taraf da sadeleştirilir (`kosul_sadelestir`:
+    alan yok ≡ `false`). Böylece istem-6 oturumları aynı koşulla devam eder; `tetik=true` ile açmak
+    koşul farkıdır („yeni deney_id"). İstem sürümü değiştiği için eski oturumda `--zorla` gerekir.
+  - **Sızıntı:** tetikli koşulda harita satırları mesajın hemen yanında durduğundan yanıtta terim
+    sızıntısı artabilir; sızıntı ölçer değişmedi (yalnız yanıt), koşullar arası karşılaştırmada
+    `sizinti_*` sayaçlarına ayrıca bakılmalı.
 - **Bağlam (`num_ctx`) ölçümü** — sahte sağlayıcıyla tahmini token (`tahmini_token`; harita × 1,55,
   persona × 1,15; istem-4 metniyle), 30 kurgusal doğum (`durum dagilim --ornek` tohumu), gün
   2026-12-08, 8 tur geçmiş + 2 hatıra:
@@ -479,7 +542,7 @@ Paket listesi değiştiğinden düzenlenebilir kurulum bir kez yenilenmelidir (`
 .venv\Scripts\python -m durum takvim --karakter-id k1 --baslangic 2026-12-01 --bitis 2026-12-31
 .venv\Scripts\python -m durum dagilim --ornek 6 --baslangic 2026-01-01 --bitis 2026-12-31
 # Sohbet (REPL: /durum /bellek /iliski /istem /cik) ve betikli senaryo
-.venv\Scripts\python -m diyalog sohbet --karakter-id k1 --saglayici ollama --gun 2026-12-08   # --ic-goster --num-ctx 8192 --yas 30 --zorla
+.venv\Scripts\python -m diyalog sohbet --karakter-id k1 --saglayici ollama --gun 2026-12-08   # --tetik --ic-goster --num-ctx 8192 --yas 30 --zorla
 .venv\Scripts\python -m diyalog senaryo senaryo.json --saglayici anthropic
 .venv\Scripts\python -m diyalog disa-aktar --cikti veri\diyalog.jsonl --deney-id D1
 ```

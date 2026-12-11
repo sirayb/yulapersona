@@ -7,6 +7,7 @@ Dosya biçimi (JSON):
 
 Günler kesin artan sırada olmalıdır (aksi doğrulama hatası). `kosul.kart_turu` karakter kaydının
 kart türüyle aynı olmalıdır (varsayılan "harita"). `yas` verilmezse kayıttaki doğumdan hesaplanır.
+`kosul.tetik: true` tetik koşulunu açar (yalnız harita; persona ile doğrulama hatası).
 
 İstemi bağlama sığmayan tur (IstemTasmasi) koşuyu durdurmaz: tur `atlandi` olarak kaydedilir,
 uyarı yazılır, koşu sonraki tura geçer.

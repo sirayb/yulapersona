@@ -10,11 +10,11 @@ import datetime as dt
 
 from harita.aspects import find_aspect
 from harita.ephemeris import calc_planets, house_of, julian_day_ut, local_to_utc
-from harita.models import PlanetPosition
+from harita.models import Aspect, PlanetPosition
 from harita.transit import DEFAULT_TRANSIT_TIME, TRANSIT_MOON_ORBS, TRANSIT_ORBS
 
 from .hesap import SIGNS_TR, bicim
-from .model import CINSIYET_TR, HaritaKarti
+from .model import CINSIYET_TR, AciSatiri, CisimSatiri, EvSatiri, HaritaKarti, Kalip
 from .sabitler import BODY_TR, CORE, PHASE_TR
 
 
@@ -107,6 +107,65 @@ def _deg(text: str) -> str:
     return text.replace("′", "'")
 
 
+# Satır biçimleyicileri: kart_metin, gunluk_metin ve diyalog tetiği (diyalog.tetik) aynı satırları
+# bu işlevlerle üretir; tetikte isteme giden satır kart metnindeki satırla birebir aynıdır.
+
+def cisim_metni(c: CisimSatiri) -> str:
+    """'cisimler' bölümündeki bir cismin satırı."""
+    parts = [c.ad_tr.replace(" ", ""), c.metin_burc_tr, _deg(c.derece_metni)]
+    if c.ev:
+        parts.append(f"ev{c.ev}")
+    if c.retro:
+        parts.append("R")
+    if c.duragan:
+        parts.append("S")
+    if c.hiz:
+        parts.append("hız" + _num(c.hiz, 3, sign=True))
+    parts.append("dek" + _num(c.deklinasyon, 1, sign=True))
+    if c.sinir_disi:
+        parts.append("oob")
+    if c.onur.durumlar:
+        parts.append("onur:" + ",".join(_ONUR_KISA[x] for x in c.onur.durumlar))
+    return " ".join(parts)
+
+
+def ev_metni(e: EvSatiri) -> str:
+    """'evler' satırındaki bir evin öğesi, ör. '10:Oğlak12°03''."""
+    return f"{e.ev}:{e.metin_burc_tr}{_deg(e.derece_metni)}"
+
+
+def yonetici_metni(e: EvSatiri) -> str:
+    """'yöneticiler' satırındaki bir evin öğesi, ör. '5:Uranüs@ev4/Satürn@ev4'."""
+    return (f"{e.ev}:{e.yonetici_tr}@ev{e.yonetici_ev or '-'}"
+            + (f"/{e.gelenek_yonetici_tr}@ev{e.gelenek_yonetici_ev or '-'}"
+               if e.gelenek_yonetici_tr else ""))
+
+
+def aci_sirasi(a: AciSatiri) -> tuple[float, str, str]:
+    """'açılar' bölümünün sıralama anahtarı (orb, sonra adlar)."""
+    return (round(a.orb, 2), a.cisim1, a.cisim2)
+
+
+def aci_metni(a: AciSatiri) -> str:
+    """'açılar' bölümündeki bir natal açının satırı."""
+    faz = PHASE_TR.get(a.faz or "", "")
+    return (f"{_t(a.cisim1).replace(' ', '')}-{_t(a.cisim2).replace(' ', '')} "
+            f"{_ACI_KISA[a.tur]} {_num(a.orb, 2)}" + (f" {faz}" if faz else ""))
+
+
+def kalip_metni(p: Kalip) -> str:
+    """'kalıplar' satırındaki bir kalıbın öğesi."""
+    return (f"{p.tur_tr}:{','.join(_t(n) for n in p.cisimler)}"
+            + (f"(tepe {_t(p.tepe)})" if p.tepe else ""))
+
+
+def transit_aci_metni(a: Aspect) -> str:
+    """gunluk_metin 'açılar' bölümündeki bir transit→natal açının satırı."""
+    faz = PHASE_TR.get(a.phase or "", "")
+    return (f"t{_t(a.body1).replace(' ', '')}-n{_t(a.body2).replace(' ', '')} "
+            f"{_ACI_KISA[a.type]} {_num(a.orb, 2)}" + (f" {faz}" if faz else ""))
+
+
 def kart_metin(k: HaritaKarti) -> str:
     """LLM'e verilecek sıkı metin. Transit içermez (bkz. gunluk_metin).
 
@@ -121,33 +180,13 @@ def kart_metin(k: HaritaKarti) -> str:
         f"sistem tropikal {m.ev_sistemi.lower()} {'gündüz' if m.gunduz_haritasi else 'gece'}",
         "cisimler",
     ]
-    for c in k.cisimler:
-        parts = [c.ad_tr.replace(" ", ""), c.metin_burc_tr, _deg(c.derece_metni)]
-        if c.ev:
-            parts.append(f"ev{c.ev}")
-        if c.retro:
-            parts.append("R")
-        if c.duragan:
-            parts.append("S")
-        if c.hiz:
-            parts.append("hız" + _num(c.hiz, 3, sign=True))
-        parts.append("dek" + _num(c.deklinasyon, 1, sign=True))
-        if c.sinir_disi:
-            parts.append("oob")
-        if c.onur.durumlar:
-            parts.append("onur:" + ",".join(_ONUR_KISA[x] for x in c.onur.durumlar))
-        L.append(" ".join(parts))
+    L += [cisim_metni(c) for c in k.cisimler]
     L.append("evler")
-    L.append(" ".join(f"{e.ev}:{e.metin_burc_tr}{_deg(e.derece_metni)}" for e in k.evler))
+    L.append(" ".join(ev_metni(e) for e in k.evler))
     L.append("yöneticiler")
-    L.append(" ".join(f"{e.ev}:{e.yonetici_tr}@ev{e.yonetici_ev or '-'}"
-                       + (f"/{e.gelenek_yonetici_tr}@ev{e.gelenek_yonetici_ev or '-'}"
-                          if e.gelenek_yonetici_tr else "") for e in k.evler))
+    L.append(" ".join(yonetici_metni(e) for e in k.evler))
     L.append("açılar")
-    for a in sorted(k.acilar, key=lambda a: (round(a.orb, 2), a.cisim1, a.cisim2)):
-        faz = PHASE_TR.get(a.faz or "", "")
-        L.append(f"{_t(a.cisim1).replace(' ', '')}-{_t(a.cisim2).replace(' ', '')} "
-                 f"{_ACI_KISA[a.tur]} {_num(a.orb, 2)}" + (f" {faz}" if faz else ""))
+    L += [aci_metni(a) for a in sorted(k.acilar, key=aci_sirasi)]
     d = k.dagilim
     L.append("dağılım")
     L.append("element " + " ".join(f"{n.lower()}{len(v)}" for n, v in d.element.items()))
@@ -162,13 +201,37 @@ def kart_metin(k: HaritaKarti) -> str:
         L.append("stellium " + "; ".join(f"{s.yer}:{','.join(_t(n) for n in s.cisimler)}"
                                          for s in k.stellium))
     if k.kaliplar:
-        L.append("kalıplar " + "; ".join(
-            f"{p.tur_tr}:{','.join(_t(n) for n in p.cisimler)}"
-            + (f"(tepe {_t(p.tepe)})" if p.tepe else "") for p in k.kaliplar))
+        L.append("kalıplar " + "; ".join(kalip_metni(p) for p in k.kaliplar))
     if k.karsilikli_kabul:
         L.append("kabul " + " ".join(f"{_t(r.cisim1)}-{_t(r.cisim2)}"
                                      for r in k.karsilikli_kabul))
     return "\n".join(L) + "\n"
+
+
+def gunluk_acilar(k: HaritaKarti, gun: dt.date, tz: str,
+                  saat: dt.time | None = None) -> tuple[str, list[PlanetPosition], list[Aspect]]:
+    """gunluk_metin'in hesabı: (başlık satırı, transit gezegenler, açılar orb sırasıyla).
+
+    Diyalog tetiği (diyalog.tetik) transit açılarını buradan alır; satırlar transit_aci_metni ile.
+    """
+    saat = saat or DEFAULT_TRANSIT_TIME
+    jd = julian_day_ut(local_to_utc(gun, saat, tz, fold=0))
+    natal = [
+        PlanetPosition(name=c.ad, name_tr=c.ad_tr, longitude=c.boylam, latitude=c.enlem,
+                       sign=c.burc, sign_tr=c.burc_tr, degree_in_sign=c.burc_derecesi,
+                       speed=c.hiz, retrograde=c.retro, house=c.ev)
+        for c in k.cisimler if c.ad in (*CORE, "TrueNode")
+    ]
+    gezegenler = calc_planets(jd)
+    asps = []
+    for tp in gezegenler:
+        orbs = TRANSIT_MOON_ORBS if tp.name == "Moon" else TRANSIT_ORBS
+        for np_ in natal:
+            a = find_aspect(tp, np_, orbs, speed2_override=0.0)
+            if a:
+                asps.append(a)
+    asps.sort(key=lambda a: (round(a.orb, 2), a.body1, a.body2))
+    return f"gün {gun.isoformat()} {saat.strftime('%H:%M')} {tz}", gezegenler, asps
 
 
 def gunluk_metin(k: HaritaKarti, gun: dt.date, tz: str,
@@ -179,29 +242,13 @@ def gunluk_metin(k: HaritaKarti, gun: dt.date, tz: str,
     UTC varsayımı günü kaydırabilirdi); saat varsayılanı yerel 12:00.
     Natal noktalar: harita.transit ile aynı küme (on gezegen + gerçek düğüm), sabit (hız 0).
     """
-    saat = saat or DEFAULT_TRANSIT_TIME
-    jd = julian_day_ut(local_to_utc(gun, saat, tz, fold=0))
+    baslik, gezegenler, asps = gunluk_acilar(k, gun, tz, saat)
     cusps = [e.boylam for e in k.evler]
-    natal = [
-        PlanetPosition(name=c.ad, name_tr=c.ad_tr, longitude=c.boylam, latitude=c.enlem,
-                       sign=c.burc, sign_tr=c.burc_tr, degree_in_sign=c.burc_derecesi,
-                       speed=c.hiz, retrograde=c.retro, house=c.ev)
-        for c in k.cisimler if c.ad in (*CORE, "TrueNode")
-    ]
-    L = [f"gün {gun.isoformat()} {saat.strftime('%H:%M')} {tz}", "transit"]
-    asps = []
-    for tp in calc_planets(jd):
+    L = [baslik, "transit"]
+    for tp in gezegenler:
         im, dm, _, _ = bicim(tp.longitude)
         L.append(f"{_t(tp.name).replace(' ', '')} {SIGNS_TR[im]} {_deg(dm)}"
                  f" ev{house_of(tp.longitude, cusps)}" + (" R" if tp.retrograde else ""))
-        orbs = TRANSIT_MOON_ORBS if tp.name == "Moon" else TRANSIT_ORBS
-        for np_ in natal:
-            a = find_aspect(tp, np_, orbs, speed2_override=0.0)
-            if a:
-                asps.append(a)
     L.append("açılar")
-    for a in sorted(asps, key=lambda a: (round(a.orb, 2), a.body1, a.body2)):
-        faz = PHASE_TR.get(a.phase or "", "")
-        L.append(f"t{_t(a.body1).replace(' ', '')}-n{_t(a.body2).replace(' ', '')} "
-                 f"{_ACI_KISA[a.type]} {_num(a.orb, 2)}" + (f" {faz}" if faz else ""))
+    L += [transit_aci_metni(a) for a in asps]
     return "\n".join(L) + "\n"

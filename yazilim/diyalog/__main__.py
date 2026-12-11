@@ -79,6 +79,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--deney-id", default="sohbet")
     for ad in ("durum", "bellek", "iliski", "ic-ses"):
         s.add_argument(f"--{ad}-yok", action="store_true", help=f"istemden {ad} katmanını çıkar")
+    s.add_argument("--tetik", action="store_true",
+                   help="mesajın/günün tetiklediği ham harita satırlarını son mesajın önüne ekle "
+                        "(yalnız harita kartı; persona kartında hata)")
     s.add_argument("--ic-goster", action="store_true", help="iç sesi ekranda göster (kayıt her durumda)")
     _saglayici_args(s)
 
@@ -105,7 +108,7 @@ def _saglayici(a: argparse.Namespace, kart_turu: str):
 def _sohbet(a: argparse.Namespace) -> int:
     kayit, kart = karakter_yukle(a.karakter_id, a.klasor)
     kosul = Kosul(kart_turu=kayit.kart_turu, durum=not a.durum_yok, bellek=not a.bellek_yok,
-                  iliski=not a.iliski_yok, ic_ses=not a.ic_ses_yok)
+                  iliski=not a.iliski_yok, ic_ses=not a.ic_ses_yok, tetik=a.tetik)
     with Depo(a.db) as depo:
         o = Oturum(depo, kayit, kart, a.kisi_id, a.gun or dt.date.today(),
                    _saglayici(a, kayit.kart_turu), kosul=kosul, deney_id=a.deney_id,
